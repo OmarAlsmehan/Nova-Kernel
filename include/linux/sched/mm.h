@@ -345,6 +345,24 @@ static inline void memalloc_unuse_memcg(void)
 {
 	current->active_memcg = NULL;
 }
+
+/**
+ * set_active_memcg - Starts the remote memcg charging scope.
+ * @memcg: memcg to charge.
+ *
+ * This function marks the beginning of the remote memcg charging scope. All the
+ * __GFP_ACCOUNT allocations till the end of the scope will be charged to the
+ * given memcg. Unlike memalloc_use_memcg(), it is nesting safe: it returns the
+ * previously active memcg, which the caller must restore.
+ */
+static inline struct mem_cgroup *
+set_active_memcg(struct mem_cgroup *memcg)
+{
+	struct mem_cgroup *old = current->active_memcg;
+
+	current->active_memcg = memcg;
+	return old;
+}
 #else
 static inline void memalloc_use_memcg(struct mem_cgroup *memcg)
 {
@@ -352,6 +370,12 @@ static inline void memalloc_use_memcg(struct mem_cgroup *memcg)
 
 static inline void memalloc_unuse_memcg(void)
 {
+}
+
+static inline struct mem_cgroup *
+set_active_memcg(struct mem_cgroup *memcg)
+{
+	return NULL;
 }
 #endif
 
