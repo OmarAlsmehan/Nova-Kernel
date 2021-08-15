@@ -386,7 +386,7 @@ static int kcm_parse_func_strparser(struct strparser *strp, struct sk_buff *skb)
 	int res;
 
 	preempt_disable();
-	res = BPF_PROG_RUN(prog, skb);
+	res = bpf_prog_run(prog, skb);
 	preempt_enable();
 	return res;
 }
