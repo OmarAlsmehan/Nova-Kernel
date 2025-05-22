@@ -580,4 +580,7 @@ static inline int dma_buf_set_destructor(struct dma_buf *dmabuf,
 	return -ENOTSUPP;
 }
 #endif
+
+struct dma_buf *dma_buf_iter_begin(void);
+struct dma_buf *dma_buf_iter_next(struct dma_buf *dmbuf);
 #endif /* __DMA_BUF_H__ */
