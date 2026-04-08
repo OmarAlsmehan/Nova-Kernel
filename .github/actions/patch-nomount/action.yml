@@ -1,0 +1,18 @@
+name: NoMount integration
+description: Apply NoMount kernel integration.
+runs:
+  using: composite
+  steps:
+    - name: 🛡️ Apply NoMount
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_WORKSPACE"
+        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        echo "🛡️ NoMount integration"
+        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        curl --fail-with-body -L --show-error --no-progress-meter --retry 3 \
+          -o "$RUNNER_TEMP/nomount_setup.sh" "${NOMOUNT_SETUP_URL:?NOMOUNT_SETUP_URL is required}"
+        chmod +x "$RUNNER_TEMP/nomount_setup.sh"
+        bash "$RUNNER_TEMP/nomount_setup.sh" master
+        echo "✅ NoMount step finished"

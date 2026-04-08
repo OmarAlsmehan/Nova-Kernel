@@ -1,0 +1,73 @@
+name: Compilation environment preparation
+description: Install the host dependencies and configure the build environment.
+runs:
+  using: composite
+  steps:
+    - name: 🧩 Load centralized config
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        source "$GITHUB_WORKSPACE/.github/config/nova-env.sh"
+        resolve_device_config "$VARIANT"
+
+        TOOLS_HASH="$(printf '%s\n%s\n%s' "$AVBTOOL_URL" "$AK3_REPO" "$AK3_BANNER_URL" | sha256sum | cut -c1-12)"
+        STOCK_HASH="$(printf '%s' "$STOCK_IMAGE_URL" | sha256sum | cut -c1-12)"
+
+        {
+          echo "KERNEL_NAME=$KERNEL_NAME"
+          echo "OS=$OS"
+          echo "CLANG_VERSION=$CLANG_VERSION"
+          echo "CLANG_URL=$CLANG_URL"
+          echo "AVBTOOL_URL=$AVBTOOL_URL"
+          echo "KSU_SETUP_URL=$KSU_SETUP_URL"
+          echo "NOMOUNT_SETUP_URL=$NOMOUNT_SETUP_URL"
+          echo "BACKPORT_PATCH_URL=$BACKPORT_PATCH_URL"
+          echo "HOOK_PATCH_URL_SCOPE_MIN=$HOOK_PATCH_URL_SCOPE_MIN"
+          echo "HOOK_PATCH_URL_RKSU=$HOOK_PATCH_URL_RKSU"
+          echo "HOOK_PATCH_URL_SYSCALL=$HOOK_PATCH_URL_SYSCALL"
+          echo "HOOK_PATCH_URL_INLINE=$HOOK_PATCH_URL_INLINE"
+          echo "AK3_REPO=$AK3_REPO"
+          echo "AK3_BANNER_URL=$AK3_BANNER_URL"
+          echo "DEVICE_IMAGE=$DEVICE_IMAGE"
+          echo "DEFCONFIG=$DEFCONFIG"
+          echo "STOCK_IMAGE_URL=$STOCK_IMAGE_URL"
+          echo "DTB_NAME=$DTB_NAME"
+          echo "TOOLS_HASH=$TOOLS_HASH"
+          echo "STOCK_HASH=$STOCK_HASH"
+        } >> "$GITHUB_ENV"
+
+        echo "✅ Config loaded — variant=$VARIANT device=$DEVICE_IMAGE defconfig=$DEFCONFIG os=$OS"
+
+    - name: 📦 Install & cache host dependencies
+      uses: awalsh128/cache-apt-pkgs-action@latest
+      with:
+        packages: git curl wget unzip tar zstd lz4 zip patch file bc bison flex libssl-dev libelf-dev libncurses-dev python3 cpio rsync make gcc g++ binutils ccache
+        version: 1.0
+
+    - name: 💾 Configure swap
+      shell: bash
+      run: |
+        set -euo pipefail
+        if swapon --show=NAME --noheadings | grep -qx "/swapfile"; then
+          echo "✅ /swapfile is already active"
+        else
+          if [[ ! -f /swapfile ]]; then
+            sudo fallocate -l 4G /swapfile
+          fi
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+        fi
+        echo "Swap: $(free -h | awk '/Swap:/ {print $2}')"
+
+
+    - name: 🧭 Initialize build paths
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/toolchains" "$HOME/toolchains/tools" "$HOME/toolchains/images" "$RUNNER_TEMP/novakernel"
+        echo "TC_DIR=$HOME/toolchains" >> "$GITHUB_ENV"
+        echo "TOOLS_DIR=$HOME/toolchains/tools" >> "$GITHUB_ENV"
+        echo "OUT_DIR=$GITHUB_WORKSPACE/out" >> "$GITHUB_ENV"
+        echo "WORK_DIR=$RUNNER_TEMP/novakernel" >> "$GITHUB_ENV"
