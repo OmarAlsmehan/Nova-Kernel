@@ -1,0 +1,22 @@
+name: SuSFS integration
+description: Apply SuSFS kernel integration.
+runs:
+  using: composite
+  steps:
+    - name: 🛡️ Add SuSFS
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        cd "$GITHUB_WORKSPACE"
+        require_vars SUSFS_PATCH_URL RESUKISU_SETUP_URL DEFCONFIG
+
+        banner "🛡️ SuSFS integration"
+        apply_remote_patch "$SUSFS_PATCH_URL"
+        run_remote_script "$RESUKISU_SETUP_URL"
+
+        for option in CONFIG_KSU CONFIG_KSU_SUSFS; do
+          scripts/config --file "arch/arm64/configs/$DEFCONFIG" --enable "$option"
+        done
+
+        log_ok "SuSFS step finished"

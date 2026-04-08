@@ -1,0 +1,28 @@
+name: Build Process
+description: Compile the kernel using the prepared configuration.
+runs:
+  using: composite
+  steps:
+    - name: 🚀 Compile kernel
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        cd "$GITHUB_WORKSPACE"
+        require_vars VARIANT DEVICE_IMAGE OUT_DIR
+
+        banner "🚀 Starting kernel compilation"
+        print_kv "Device" "$VARIANT ($DEVICE_IMAGE)"
+        print_kv "Jobs" "$(nproc)"
+        print_kv "Clang" "$(clang --version | sed -n 1p)"
+
+        print_kv "LTO" "${LTO_MODE:-default}"
+
+        BUILD_STATUS=0
+        kmake || BUILD_STATUS=$?
+        if (( BUILD_STATUS != 0 )); then
+          print_memory_diagnostics
+          die "Kernel compilation failed (make exit status $BUILD_STATUS, LTO mode: ${LTO_MODE:-default}). Status 137 or a bare 'Killed' means the build ran out of memory."
+        fi
+
+        log_ok "Kernel compilation finished"

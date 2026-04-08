@@ -1,0 +1,87 @@
+name: Custom Kernel Configs
+description: Prepare the kernel output, generate defconfig, and apply final configuration changes.
+runs:
+  using: composite
+  steps:
+    - name: ⚙️ Prepare kernel configuration
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        cd "$GITHUB_WORKSPACE"
+        require_vars DEFCONFIG DEVICE_IMAGE KERNEL_NAME VARIANT OUT_DIR
+
+        # Vendor symbol lists that are merged into the KMI symbol list.
+        KMI_EXTRA_LISTS=(
+          cuttlefish db845c exynos exynosauto fcnt galaxy goldfish hikey960 imx
+          oneplus microsoft oplus qcom sony sonywalkman sunxi trimble unisoc
+          vivo xiaomi zebra
+        )
+        ADDITIONAL_KMI_SYMBOL_LISTS="$(printf 'android/abi_gki_aarch64_%s\n' "${KMI_EXTRA_LISTS[@]}")"
+
+        KERNEL_ENV=(
+          "ARCH=arm64"
+          "BRANCH=android11"
+          "KMI_GENERATION=2"
+          "LLVM=1"
+          "DEPMOD=depmod"
+          "KCFLAGS=${KCFLAGS:-} -D__ANDROID_COMMON_KERNEL__"
+          "STOP_SHIP_TRACEPRINTK=1"
+          "IN_KERNEL_MODULES=1"
+          "DO_NOT_STRIP_MODULES=1"
+          "INSTALL_MOD_STRIP=1"
+          "ABI_DEFINITION=android/abi_gki_aarch64.xml"
+          "KMI_SYMBOL_LIST=android/abi_gki_aarch64"
+          "ADDITIONAL_KMI_SYMBOL_LISTS=$ADDITIONAL_KMI_SYMBOL_LISTS"
+          "TRIM_NONLISTED_KMI=0"
+          "KMI_SYMBOL_LIST_ADD_ONLY=1"
+          "KMI_SYMBOL_LIST_STRICT_MODE=0"
+          "KMI_ENFORCED=0"
+        )
+
+        # Export for this step and persist the same set for the compile step.
+        ENV_NAMES=()
+        for entry in "${KERNEL_ENV[@]}"; do
+          export "$entry"
+          ENV_NAMES+=("${entry%%=*}")
+        done
+        persist_env "${ENV_NAMES[@]}"
+
+        COMREV="$(git rev-parse --short HEAD)"
+        LOCALVERSION="-${KERNEL_NAME}-${BRANCH}-${KMI_GENERATION}-${COMREV}-${VARIANT}"
+        persist_env LOCALVERSION
+
+        if [[ -d "$OUT_DIR" ]]; then
+          log_info "Cleaning output directory..."
+          kmake clean
+        fi
+        mkdir -p "$OUT_DIR"
+
+        log_info "Generating $DEFCONFIG..."
+        kmake "$DEFCONFIG"
+
+    - name: 🧩 Apply KernelSU configuration
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        cd "$GITHUB_WORKSPACE"
+        require_vars OUT_DIR
+
+        CONFIG_FILE="$OUT_DIR/.config"
+        require_files "$CONFIG_FILE"
+        kcfg() { scripts/config --file "$CONFIG_FILE" "$@"; }
+
+        if [[ "${KERNELSU_ENABLED:-false}" == "true" ]]; then
+          kcfg --enable CONFIG_KSU
+          case "${HOOK_TYPE:-kprobes}" in
+            kprobes)                              kcfg --enable CONFIG_KSU_KPROBES_HOOK ;;
+            scope-min-1.6|rksu|syscall|inline)    kcfg --enable CONFIG_KSU_MANUAL_HOOK ;;
+            *) die "Unsupported hook type: ${HOOK_TYPE}" ;;
+          esac
+        fi
+
+        kcfg --set-str LOCALVERSION ""
+        kcfg --disable LOCALVERSION_AUTO
+
+        log_ok "Final kernel configuration prepared"

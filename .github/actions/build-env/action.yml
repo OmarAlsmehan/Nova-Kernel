@@ -1,0 +1,110 @@
+name: Compilation environment preparation
+description: Install the host dependencies and configure the build environment.
+runs:
+  using: composite
+  steps:
+    - name: 🧩 Load centralized config
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+
+        CONFIG_FILE="$GITHUB_WORKSPACE/.github/config/nova-env.sh"
+        source "$CONFIG_FILE"
+        resolve_device_config "${VARIANT:?VARIANT is required}"
+
+        # Export every plain KEY="value" line of the config file, so adding a
+        # variable there needs no change here. Per-device values are skipped:
+        # they are exported once, already resolved for the current variant.
+        mapfile -t CONFIG_VARS < <(
+          grep -oE '^[A-Z][A-Z0-9_]*=' "$CONFIG_FILE" \
+            | tr -d '=' \
+            | grep -Ev '^(DEFCONFIG|DEVICE_IMAGE|DEVICE_BOOTLOADER|STOCK_IMAGE_URL)_'
+        )
+        CONFIG_VARS+=(DEVICE_IMAGE DEVICE_BOOTLOADER DEFCONFIG STOCK_IMAGE_URL)
+        persist_env "${CONFIG_VARS[@]}"
+
+        echo "::group::Loaded configuration"
+        for name in "${CONFIG_VARS[@]}"; do
+          printf '  %-26s %s\n' "$name" "${!name}"
+        done
+        echo "::endgroup::"
+
+        log_ok "Config loaded — variant=$VARIANT device=$DEVICE_IMAGE defconfig=$DEFCONFIG os=$OS"
+
+    - name: 📦 Install host dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+
+        banner "📦 Installing build dependencies"
+        sudo apt-get update
+        sudo apt-get install -y \
+          git curl wget unzip tar zstd lz4 zip patch file jq \
+          bc bison flex libssl-dev libelf-dev libncurses-dev \
+          python3 cpio rsync make gcc g++ binutils
+
+    - name: 💾 Configure swap
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        require_vars SWAP_PATH SWAP_SIZE_GB SWAP_SIZE_GB_LTO_FULL
+
+        SIZE_GB="$SWAP_SIZE_GB"
+        if [[ "${LTO_MODE:-default}" == "full" ]]; then
+          SIZE_GB="$SWAP_SIZE_GB_LTO_FULL"
+          log_info "Full LTO selected: using the larger swap (${SIZE_GB}G)"
+        fi
+
+        echo "Memory and swap before:"
+        free -h
+        swapon --show
+
+        # Drop the runner's own small swap first: it sits on the same disk and
+        # would otherwise take space away from the new swap file.
+        if [[ -n "$(swapon --show --noheadings)" ]]; then
+          log_info "Disabling existing swap"
+          sudo swapoff -a
+        fi
+        sudo rm -f /mnt/swapfile /swapfile "$SWAP_PATH"
+
+        # The swap file lives on the volume with room for it. If that volume
+        # is too small, shrink the swap and say so instead of failing later.
+        SWAP_DIR="$(dirname "$SWAP_PATH")"
+        AVAIL_GB="$(df --output=avail -BG "$SWAP_DIR" | tail -n1 | tr -dc '0-9')"
+        MARGIN_GB=3
+        log_info "Free space on $SWAP_DIR: ${AVAIL_GB}G"
+        if (( AVAIL_GB < SIZE_GB + MARGIN_GB )); then
+          SIZE_GB=$(( AVAIL_GB - MARGIN_GB ))
+          (( SIZE_GB >= 0 )) || SIZE_GB=0
+          log_warn "Not enough free space on $SWAP_DIR for the requested swap; available swap size is ${SIZE_GB}G"
+        fi
+
+        if (( SIZE_GB < 1 )); then
+          log_warn "No room for swap on $SWAP_DIR; continuing without it"
+        elif sudo fallocate -l "${SIZE_GB}G" "$SWAP_PATH" \
+          && sudo chmod 600 "$SWAP_PATH" \
+          && sudo mkswap "$SWAP_PATH" \
+          && sudo swapon "$SWAP_PATH"; then
+          log_ok "Swap enabled: ${SIZE_GB}G at $SWAP_PATH"
+        else
+          log_warn "Could not enable ${SIZE_GB}G of swap at $SWAP_PATH; continuing without it"
+        fi
+
+        echo "Memory and swap after:"
+        free -h
+        swapon --show
+
+    - name: 🧪 Initialize build paths
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+
+        TC_DIR="$HOME/toolchains"
+        OUT_DIR="$GITHUB_WORKSPACE/out"
+        mkdir -p "$TC_DIR/images"
+        persist_env TC_DIR OUT_DIR
+        log_ok "Toolchain dir: $TC_DIR | Output dir: $OUT_DIR"

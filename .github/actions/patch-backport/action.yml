@@ -1,0 +1,22 @@
+name: Kernel backport patches
+description: Apply the existing backport patch set.
+runs:
+  using: composite
+  steps:
+    - name: 🧱 Apply backport
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        cd "$GITHUB_WORKSPACE"
+        require_vars BACKPORT_PATCH_URL
+        require_files fs/namespace.c
+
+        banner "🧱 Kernel backport patches"
+        if grep -q "path_umount" fs/namespace.c; then
+          log_info "Backport already present"
+        else
+          run_remote_script "$BACKPORT_PATCH_URL"
+        fi
+
+        log_ok "Backport step finished"

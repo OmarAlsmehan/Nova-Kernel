@@ -1,0 +1,17 @@
+name: NoMount integration
+description: Apply NoMount kernel integration.
+runs:
+  using: composite
+  steps:
+    - name: 🛡️ Apply NoMount
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        cd "$GITHUB_WORKSPACE"
+        require_vars NOMOUNT_SETUP_URL
+
+        banner "🛡️ NoMount integration"
+        run_remote_script "$NOMOUNT_SETUP_URL" master
+
+        log_ok "NoMount step finished"
