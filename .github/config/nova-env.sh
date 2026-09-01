@@ -11,8 +11,8 @@ KERNEL_NAME="NovaKernel"
 OS="AOSP"
 
 # ── Toolchain ─────────────────────────────────────────────
-CLANG_VERSION="clang-r596125"
-CLANG_URL="https://github.com/bachnxuan/aosp_clang_mirror/releases/download/clang-r596125-15682573/clang-r596125.tar.gz"
+CLANG_VERSION="neutron-clang-06092026"
+CLANG_URL="https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/06092026/neutron-clang-06092026.tar.zst"
 
 # ── External tool / patch sources ────────────────────────
 AVBTOOL_URL="https://android.googlesource.com/platform/external/avb/+/refs/heads/main/avbtool.py?format=TEXT"
