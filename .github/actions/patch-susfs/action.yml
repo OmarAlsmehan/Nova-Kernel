@@ -7,16 +7,16 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
         cd "$GITHUB_WORKSPACE"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        echo "🛡️ SuSFS integration"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        curl https://raw.githubusercontent.com/OmarAlsmehan/Random-stuff/refs/heads/main/0001-Import-de-inlined-hooks-SUSFS-v2.3.0.patch | patch -p1
-        curl -LSs "https://raw.githubusercontent.com/ReSukiSU/ReSukiSU/main/kernel/setup.sh" | bash
-        scripts/config --file arch/arm64/configs/lineage-a73xq_defconfig --enable CONFIG_KSU
-        scripts/config --file arch/arm64/configs/lineage-a73xq_defconfig --enable CONFIG_KSU_SUSFS
-        scripts/config --file arch/arm64/configs/lineage-a52sxq_defconfig --enable CONFIG_KSU
-        scripts/config --file arch/arm64/configs/lineage-a52sxq_defconfig --enable CONFIG_KSU_SUSFS
-        scripts/config --file arch/arm64/configs/lineage-m52xq_defconfig --enable CONFIG_KSU
-        scripts/config --file arch/arm64/configs/lineage-m52xq_defconfig --enable CONFIG_KSU_SUSFS
-        echo "✅ SuSFS step finished"
+        require_vars SUSFS_PATCH_URL RESUKISU_SETUP_URL DEFCONFIG
+
+        banner "🛡️ SuSFS integration"
+        apply_remote_patch "$SUSFS_PATCH_URL"
+        run_remote_script "$RESUKISU_SETUP_URL"
+
+        for option in CONFIG_KSU CONFIG_KSU_SUSFS; do
+          scripts/config --file "arch/arm64/configs/$DEFCONFIG" --enable "$option"
+        done
+
+        log_ok "SuSFS step finished"

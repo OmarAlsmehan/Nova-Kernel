@@ -7,55 +7,37 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
         cd "$GITHUB_WORKSPACE"
+        require_files fs/exec.c
+
         HOOK="${HOOK_TYPE:-kprobes}"
+        banner "🪝 Kernel hook: $HOOK"
 
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        echo "🪝 Kernel hook: ${HOOK}"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-
+        # A hook is either a plain patch (scope-min, rksu) or a script that
+        # patches the tree itself (syscall, inline).
+        PATCH_URL=""
+        SCRIPT_URL=""
         case "$HOOK" in
-          scope-min-1.6)
-            if grep -q "ksu_handle_execveat" fs/exec.c 2>/dev/null; then
-              echo "ℹ️  Scope-min hook already present"
-            else
-              curl -fsSL --retry 3 \
-                "${HOOK_PATCH_URL_SCOPE_MIN:?HOOK_PATCH_URL_SCOPE_MIN is required}" \
-                -o "$RUNNER_TEMP/scope-min.patch"
-              patch -p1 < "$RUNNER_TEMP/scope-min.patch"
-            fi
-            ;;
-          rksu)
-            if grep -q "ksu_handle_execveat" fs/exec.c 2>/dev/null; then
-              echo "ℹ️  RKSU hook already present"
-            else
-              curl -fsSL --retry 3 \
-                "${HOOK_PATCH_URL_RKSU:?HOOK_PATCH_URL_RKSU is required}" \
-                -o "$RUNNER_TEMP/rksu.patch"
-              patch -p1 < "$RUNNER_TEMP/rksu.patch"
-            fi
-            ;;
-          syscall)
-            curl -fsSL --retry 3 \
-              "${HOOK_PATCH_URL_SYSCALL:?HOOK_PATCH_URL_SYSCALL is required}" \
-              -o "$RUNNER_TEMP/syscall_hook_patches.sh"
-            chmod +x "$RUNNER_TEMP/syscall_hook_patches.sh"
-            bash "$RUNNER_TEMP/syscall_hook_patches.sh"
-            ;;
-          inline)
-            curl -fsSL --retry 3 \
-              "${HOOK_PATCH_URL_INLINE:?HOOK_PATCH_URL_INLINE is required}" \
-              -o "$RUNNER_TEMP/susfs_inline_hook_patches.sh"
-            chmod +x "$RUNNER_TEMP/susfs_inline_hook_patches.sh"
-            bash "$RUNNER_TEMP/susfs_inline_hook_patches.sh"
-            ;;
+          scope-min-1.6) PATCH_URL="${HOOK_PATCH_URL_SCOPE_MIN:?HOOK_PATCH_URL_SCOPE_MIN is required}" ;;
+          rksu)          PATCH_URL="${HOOK_PATCH_URL_RKSU:?HOOK_PATCH_URL_RKSU is required}" ;;
+          syscall)       SCRIPT_URL="${HOOK_PATCH_URL_SYSCALL:?HOOK_PATCH_URL_SYSCALL is required}" ;;
+          inline)        SCRIPT_URL="${HOOK_PATCH_URL_INLINE:?HOOK_PATCH_URL_INLINE is required}" ;;
           kprobes)
-            echo "::warning::kprobes reached patch-hook — this should be unreachable; the workflow only calls this action when hook_type != kprobes"
+            log_warn "kprobes reached patch-hook — the workflow only calls this action when hook_type != kprobes"
+            exit 0
             ;;
-          *)
-            echo "::error::Unsupported hook: $HOOK"
-            exit 1
-            ;;
+          *) die "Unsupported hook: $HOOK" ;;
         esac
 
-        echo "✅ Hook step finished"
+        if [[ -n "$PATCH_URL" ]]; then
+          if grep -q "ksu_handle_execveat" fs/exec.c; then
+            log_info "Hook already present: $HOOK"
+          else
+            apply_remote_patch "$PATCH_URL"
+          fi
+        else
+          run_remote_script "$SCRIPT_URL"
+        fi
+
+        log_ok "Hook step finished"

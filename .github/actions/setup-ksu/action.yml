@@ -7,22 +7,23 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
         cd "$GITHUB_WORKSPACE"
-        REPO="${KSU_REPO:-https://github.com/KernelSU-Next/KernelSU-Next.git}"
-        BRANCH="${KSU_BRANCH:-legacy}"
+        require_vars KSU_SETUP_URL KSU_REPO KSU_BRANCH
 
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        echo "🧩 KernelSU integration"
-        echo "Repository: ${REPO}"
-        echo "Branch    : ${BRANCH}"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        banner "🧩 KernelSU integration"
+        print_kv "Repository" "$KSU_REPO"
+        print_kv "Branch" "$KSU_BRANCH"
+
+        # The upstream setup script wires KernelSU into drivers/ (symlink,
+        # Makefile, Kconfig) and clones upstream into ./KernelSU. That checkout
+        # is then replaced by the configured fork; the wiring points at
+        # ./KernelSU/kernel, so it stays valid.
+        rm -rf KernelSU
+        run_remote_script "$KSU_SETUP_URL"
 
         rm -rf KernelSU
-        echo "Running KernelSU setup script..."
-        curl -fsSL --retry 3 "${KSU_SETUP_URL:?KSU_SETUP_URL is required}" | bash -
+        git clone --depth=1 --filter=blob:none --single-branch -b "$KSU_BRANCH" "$KSU_REPO" KernelSU
 
-        rm -rf KernelSU
-        git clone --depth=1 --filter=blob:none --single-branch -b "$BRANCH" "$REPO" KernelSU
-
-        echo "✅ KernelSU integration finished"
-        echo "ℹ️  This step intentionally does not run make."
+        log_ok "KernelSU integration finished"
+        log_info "This step intentionally does not run make."

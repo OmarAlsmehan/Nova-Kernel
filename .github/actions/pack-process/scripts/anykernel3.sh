@@ -1,29 +1,27 @@
 #!/usr/bin/env bash
+# AnyKernel3 packaging: drop Image / dtb / dtbo into an AnyKernel3 tree and zip it.
 set -euo pipefail
-source "$(dirname "$0")/common.sh"
 
-print_header "AnyKernel3 packaging"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/common.sh"
 
-AK3_DIR="$RUNNER_TEMP/${KERNEL_NAME:?KERNEL_NAME is required}-AnyKernel3"
+banner "AnyKernel3 packaging"
+require_vars KERNEL_NAME AK3_REPO DTB_NAME OUT_DIR ZIP_PATH
+
+BOOT_DIR="$OUT_DIR/arch/arm64/boot"
+require_files "$BOOT_DIR/Image" "$BOOT_DIR/dts/vendor/qcom/$DTB_NAME" "$BOOT_DIR/dtbo.img"
+
+AK3_DIR="$RUNNER_TEMP/${KERNEL_NAME}-AnyKernel3"
 rm -rf "$AK3_DIR"
-git clone --depth=1 "${AK3_REPO:?AK3_REPO is required}" "$AK3_DIR"
+git clone --depth=1 "$AK3_REPO" "$AK3_DIR"
 
-: "${DTB_NAME:?DTB_NAME is required — check .github/config/nova-env.sh}"
+cp "$BOOT_DIR/Image" "$AK3_DIR/Image"
+cp "$BOOT_DIR/dts/vendor/qcom/$DTB_NAME" "$AK3_DIR/dtb"
+cp "$BOOT_DIR/dtbo.img" "$AK3_DIR/dtbo.img"
 
-cp "$OUT_DIR/arch/arm64/boot/Image" "$AK3_DIR/Image"
-cp "$OUT_DIR/arch/arm64/boot/dts/vendor/qcom/$DTB_NAME" "$AK3_DIR/dtb"
-cp "$OUT_DIR/arch/arm64/boot/dtbo.img" "$AK3_DIR/dtbo.img"
-
-: "${ZIP_NAME:?ZIP_NAME must be set by main.sh before calling this script}"
-ZIP_PATH="$PACKAGE_BASE/$ZIP_NAME"
 (
-    cd "$AK3_DIR"
-    zip -r -9 "$ZIP_PATH" . -x '.git' -x '.git/*' -x '*/.git/*'
+  cd "$AK3_DIR"
+  zip -r -9 "$ZIP_PATH" . -x '.git' -x '.git/*' -x '*/.git/*'
 )
 
-export ZIP_PATH ZIP_NAME
-printf 'ZIP_PATH=%s\n' "$ZIP_PATH" >> "$GITHUB_ENV"
-printf 'ZIP_NAME=%s\n' "$ZIP_NAME" >> "$GITHUB_ENV"
-printf 'PACKAGE_MODE=AnyKernel3\n' >> "$GITHUB_ENV"
-
-echo "✅ AnyKernel3 package created"
+log_ok "AnyKernel3 package created"

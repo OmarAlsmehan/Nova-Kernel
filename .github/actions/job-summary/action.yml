@@ -4,27 +4,37 @@ runs:
   using: composite
   steps:
     - name: 📋 Generate summary
-      if: always()
       shell: bash
+      env:
+        RELEASE_TYPE: ${{ github.event.inputs.release_type }}
       run: |
-        if [[ "${KERNELSU_ENABLED:-false}" == "true" ]]; then
-          BACKPORT_STATUS="auto"
-        else
-          BACKPORT_STATUS="disabled"
+        set -eo pipefail
+
+        KERNELSU="${KERNELSU_ENABLED:-false}"
+        HOOK="n/a"
+        BACKPORT="disabled"
+        if [[ "$KERNELSU" == "true" ]]; then
+          HOOK="${HOOK_TYPE:-kprobes}"
+          BACKPORT="auto"
         fi
 
+        row() { printf '| %s | `%s` |\n' "$1" "$2"; }
+
         {
-          echo "## 🚀 ${KERNEL_NAME} — \`${VARIANT}\`"
+          echo "## 🚀 ${KERNEL_NAME:-NovaKernel} — \`${VARIANT:-unknown}\`"
           echo
           echo "| Field | Value |"
           echo "|:--|:--|"
-          echo "| KernelSU | \`${KERNELSU_ENABLED:-false}\` |"
-          echo "| NoMount | \`${NOMOUNT_ENABLED:-false}\` |"
-          echo "| Hook | \`${HOOK_TYPE:-kprobes}\` |"
-          echo "| Backport | \`${BACKPORT_STATUS}\` |"
-          echo "| Package | \`${ZIP_NAME:-unknown}\` |"
-          echo "| Mode | \`${PACKAGE_MODE:-unknown}\` |"
-          echo "| SHA256 | \`${ZIP_SHA256:-unknown}\` |"
-          echo "| Release | \`${{ github.event.inputs.release_type }}\` |"
-          echo "| Commit | \`${GITHUB_SHA}\` |"
+          row "KernelSU" "$KERNELSU"
+          row "SuSFS" "${SUSFS_ENABLED:-false}"
+          row "NoMount" "${NOMOUNT_ENABLED:-false}"
+          row "Hook" "$HOOK"
+          row "Backport" "$BACKPORT"
+          row "LTO" "${LTO_MODE:-default}"
+          row "Package" "${ZIP_NAME:-unknown}"
+          row "Mode" "${PACKAGE_MODE:-unknown}"
+          row "Size" "${ZIP_SIZE:-unknown}"
+          row "SHA256" "${ZIP_SHA256:-unknown}"
+          row "Release" "${RELEASE_TYPE:-unknown}"
+          row "Commit" "${GITHUB_SHA}"
         } >> "$GITHUB_STEP_SUMMARY"

@@ -7,17 +7,16 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
         cd "$GITHUB_WORKSPACE"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        echo "🧱 Kernel backport patches"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        if grep -q "path_umount" fs/namespace.c 2>/dev/null; then
-          echo "ℹ️  Backport already present"
+        require_vars BACKPORT_PATCH_URL
+        require_files fs/namespace.c
+
+        banner "🧱 Kernel backport patches"
+        if grep -q "path_umount" fs/namespace.c; then
+          log_info "Backport already present"
         else
-          curl -fsSL --retry 3 \
-            "${BACKPORT_PATCH_URL:?BACKPORT_PATCH_URL is required}" \
-            -o "$RUNNER_TEMP/backport_patches.sh"
-          chmod +x "$RUNNER_TEMP/backport_patches.sh"
-          bash "$RUNNER_TEMP/backport_patches.sh"
+          run_remote_script "$BACKPORT_PATCH_URL"
         fi
-        echo "✅ Backport step finished"
+
+        log_ok "Backport step finished"

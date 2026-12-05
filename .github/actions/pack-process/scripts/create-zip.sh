@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
+# Builds the flashable recovery zip (boot, dtbo, vendor_boot) at $ZIP_PATH.
 set -euo pipefail
-source "$(dirname "$0")/common.sh"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/common.sh"
+
+require_vars PACKAGE_BASE ZIP_PATH KERNEL_NAME AK3_BANNER_URL DEVICE_BOOTLOADER
 
 ZIP_DIR="$PACKAGE_BASE/.zip-staging"
 IMG_DIR="$ZIP_DIR/images"
 META_DIR="$ZIP_DIR/META-INF/com/google/android"
+
 rm -rf "$ZIP_DIR"
 mkdir -p "$IMG_DIR" "$META_DIR"
 
-curl -fsSL "${AK3_BANNER_URL:?AK3_BANNER_URL is required}" -o "$ZIP_DIR/banner"
-cp "$PACKAGE_BASE/boot.img" "$IMG_DIR/boot.img"
-cp "$PACKAGE_BASE/dtbo.img" "$IMG_DIR/dtbo.img"
-cp "$PACKAGE_BASE/vendor_boot.img" "$IMG_DIR/vendor_boot.img"
+fetch "$AK3_BANNER_URL" "$ZIP_DIR/banner" 120
+for image in boot dtbo vendor_boot; do
+  require_files "$PACKAGE_BASE/$image.img"
+  cp "$PACKAGE_BASE/$image.img" "$IMG_DIR/$image.img"
+done
 
 cat > "$META_DIR/updater-script" <<'UPDATER_EOF'
 # Dummy file; update-binary is a shell script.
@@ -26,7 +33,7 @@ TMPDIR="/cache/nova"
 
 package_extract_dir() {
     local entry outfile
-    for entry in $(unzip -l "$ZIPFILE" 2>/dev/null | tail -n+4 | grep -v '/$' | grep -o " $1.*$" | cut -c2-); do
+    for entry in $(unzip -l "$ZIPFILE" | tail -n+4 | grep -v '/$' | grep -o " $1.*$" | cut -c2-); do
         outfile="$(echo "$entry" | sed "s|${1}|${2}|")"
         mkdir -p "$(dirname "$outfile")"
         unzip -o "$ZIPFILE" "$entry" -p > "$outfile"
@@ -42,17 +49,25 @@ ui_print() {
 }
 
 ui_printfile() {
-    unzip -p "$ZIPFILE" "$1" 2>/dev/null | while IFS= read -r line; do
+    unzip -p "$ZIPFILE" "$1" | while IFS= read -r line; do
         ui_print "$line"
     done
 }
 
-write_raw_image() {
-    dd if="$1" of="$2"
-}
-
 set_progress() {
     echo "set_progress $1" >> "$OUTFD"
+}
+
+abort() {
+    ui_print "✖ $1"
+    exit 1
+}
+
+# flash_image <image-name> <partition-name> <progress>
+flash_image() {
+    ui_print "→ Flashing $1.img..."
+    dd if="$TMPDIR/$1.img" of="/dev/block/bootdevice/by-name/$2" || abort "Failed to flash $1.img — aborting."
+    set_progress "$3"
 }
 
 set_progress 0
@@ -60,9 +75,9 @@ ui_printfile "banner"
 ui_print " "
 ui_print " "
 
-if ! getprop ro.boot.bootloader | grep -qE "A736|A528|M526"; then
-    ui_print "✖ Unsupported device — aborting."
-    exit 1
+BOOTLOADER="$(getprop ro.boot.bootloader)"
+if ! echo "$BOOTLOADER" | grep -q "__BOOTLOADER_PREFIX__"; then
+    abort "Wrong device: bootloader '$BOOTLOADER' does not match __BOOTLOADER_PREFIX__ — aborting."
 fi
 
 mount -o rw,remount -t auto /cache
@@ -72,17 +87,9 @@ ui_print "→ Extracting images..."
 package_extract_dir "images" "$TMPDIR/"
 set_progress 0.2
 
-ui_print "→ Flashing boot.img..."
-write_raw_image "$TMPDIR/boot.img" "/dev/block/bootdevice/by-name/boot"
-set_progress 0.4
-
-ui_print "→ Flashing dtbo.img..."
-write_raw_image "$TMPDIR/dtbo.img" "/dev/block/bootdevice/by-name/dtbo"
-set_progress 0.6
-
-ui_print "→ Flashing vendor_boot.img..."
-write_raw_image "$TMPDIR/vendor_boot.img" "/dev/block/bootdevice/by-name/vendor_boot"
-set_progress 0.8
+flash_image boot boot 0.4
+flash_image dtbo dtbo 0.6
+flash_image vendor_boot vendor_boot 0.8
 
 rm -rf "$TMPDIR"
 set_progress 1.0
@@ -93,20 +100,17 @@ ui_print "  Done! __KERNEL_NAME__ installed successfully."
 ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 ui_print " "
 FLASH_EOF
-sed -i "s/__KERNEL_NAME__/${KERNEL_NAME:?KERNEL_NAME is required}/" "$META_DIR/update-binary"
+
+sed -i \
+  -e "s/__KERNEL_NAME__/$KERNEL_NAME/g" \
+  -e "s/__BOOTLOADER_PREFIX__/$DEVICE_BOOTLOADER/g" \
+  "$META_DIR/update-binary"
 chmod +x "$META_DIR/update-binary"
 
-: "${ZIP_NAME:?ZIP_NAME must be set by main.sh before calling this script}"
-ZIP_PATH="$PACKAGE_BASE/$ZIP_NAME"
 (
-    cd "$ZIP_DIR"
-    zip -r -9 "$ZIP_PATH" images META-INF banner
+  cd "$ZIP_DIR"
+  zip -r -9 "$ZIP_PATH" images META-INF banner
 )
 rm -rf "$ZIP_DIR"
 
-export ZIP_PATH ZIP_NAME
-printf 'ZIP_PATH=%s\n' "$ZIP_PATH" >> "$GITHUB_ENV"
-printf 'ZIP_NAME=%s\n' "$ZIP_NAME" >> "$GITHUB_ENV"
-printf 'PACKAGE_MODE=GKI\n' >> "$GITHUB_ENV"
-
-echo "✅ GKI package created"
+log_ok "GKI package created"

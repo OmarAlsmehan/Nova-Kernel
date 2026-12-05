@@ -1,0 +1,83 @@
+name: LTO configuration
+description: Apply the requested Clang LTO mode to the generated kernel .config and verify it took effect.
+runs:
+  using: composite
+  steps:
+    - name: ⚡ Configure LTO
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        cd "$GITHUB_WORKSPACE"
+        require_vars OUT_DIR
+
+        MODE="${LTO_MODE:-default}"
+        CONFIG_FILE="$OUT_DIR/.config"
+        require_files "$CONFIG_FILE" arch/Kconfig
+        kcfg() { scripts/config --file "$CONFIG_FILE" "$@"; }
+        has_symbol() { grep -qE "^config[[:space:]]+$1[[:space:]]*$" arch/Kconfig; }
+
+        banner "⚡ LTO mode: $MODE"
+
+        if [[ "$MODE" == "default" ]]; then
+          log_info "Keeping the LTO settings of the defconfig"
+        else
+          # Kernels 5.10+ select the mode through a choice (LTO_NONE /
+          # LTO_CLANG_FULL / LTO_CLANG_THIN). The Android 5.4 kernels have
+          # LTO_CLANG plus a THINLTO switch: THINLTO off means Full LTO.
+          if has_symbol LTO_CLANG_FULL; then
+            SCHEME=choice
+          elif has_symbol THINLTO; then
+            SCHEME=thinlto
+          else
+            die "No Clang LTO symbols found in arch/Kconfig; this kernel cannot be built with LTO=$MODE"
+          fi
+          log_info "Kernel LTO scheme: $SCHEME"
+
+          case "$SCHEME:$MODE" in
+            choice:full)
+              kcfg --enable CONFIG_LTO_CLANG --disable CONFIG_LTO_NONE --disable CONFIG_LTO_CLANG_THIN --enable CONFIG_LTO_CLANG_FULL
+              EXPECT=("CONFIG_LTO_CLANG_FULL=y")
+              ;;
+            choice:thin)
+              kcfg --enable CONFIG_LTO_CLANG --disable CONFIG_LTO_NONE --disable CONFIG_LTO_CLANG_FULL --enable CONFIG_LTO_CLANG_THIN
+              EXPECT=("CONFIG_LTO_CLANG_THIN=y")
+              ;;
+            choice:none)
+              kcfg --disable CONFIG_LTO_CLANG_FULL --disable CONFIG_LTO_CLANG_THIN --enable CONFIG_LTO_NONE
+              EXPECT=("CONFIG_LTO_NONE=y")
+              ;;
+            thinlto:full)
+              kcfg --enable CONFIG_LTO_CLANG --disable CONFIG_THINLTO
+              EXPECT=("CONFIG_LTO_CLANG=y" "# CONFIG_THINLTO is not set")
+              ;;
+            thinlto:thin)
+              kcfg --enable CONFIG_LTO_CLANG --enable CONFIG_THINLTO
+              EXPECT=("CONFIG_LTO_CLANG=y" "CONFIG_THINLTO=y")
+              ;;
+            thinlto:none)
+              kcfg --disable CONFIG_LTO_CLANG --disable CONFIG_THINLTO
+              EXPECT=("# CONFIG_LTO_CLANG is not set")
+              ;;
+            *)
+              die "Unsupported LTO mode: $MODE"
+              ;;
+          esac
+
+          # Let Kconfig resolve dependencies, then check the result: a symbol
+          # whose dependencies are not met is dropped silently otherwise.
+          kmake olddefconfig
+
+          MISSING=()
+          for line in "${EXPECT[@]}"; do
+            grep -qxF "$line" "$CONFIG_FILE" || MISSING+=("$line")
+          done
+          if (( ${#MISSING[@]} > 0 )); then
+            grep -E '^(# )?CONFIG_(LTO|THINLTO|CFI|LD_IS_LLD|CC_IS_CLANG)' "$CONFIG_FILE" || echo "  (none)"
+            die "LTO mode '$MODE' was not applied; missing in .config: ${MISSING[*]} (a Kconfig dependency probably blocks it)"
+          fi
+        fi
+
+        echo "Effective LTO-related settings in .config:"
+        grep -E '^(# )?CONFIG_(LTO|THINLTO|CFI)' "$CONFIG_FILE" || echo "  (none)"
+        log_ok "LTO step finished"

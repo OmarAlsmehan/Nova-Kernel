@@ -7,11 +7,11 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
         cd "$GITHUB_WORKSPACE"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        echo "🛡️ NoMount integration"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        curl -fsSL --retry 3 \
-          "${NOMOUNT_SETUP_URL:?NOMOUNT_SETUP_URL is required}" \
-          | bash -s master
-        echo "✅ NoMount step finished"
+        require_vars NOMOUNT_SETUP_URL
+
+        banner "🛡️ NoMount integration"
+        run_remote_script "$NOMOUNT_SETUP_URL" master
+
+        log_ok "NoMount step finished"

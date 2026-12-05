@@ -27,45 +27,74 @@ runs:
         CHANGELOG: ${{ inputs.changelog }}
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
 
         : "${TG_BOT_TOKEN:?Missing repository secret TG_BOT_TOKEN}"
         : "${TG_CHAT_ID:?Missing repository secret TG_CHAT_ID}"
-        : "${ZIP_PATH:?ZIP_PATH is required}"
+        require_vars ZIP_PATH ZIP_NAME KERNEL_NAME OS VARIANT
 
-        DEVICE="${VARIANT}"
-        TYPE="${PACKAGE_MODE:-unknown}"
-        RELEASE_LABEL="${RELEASE_TYPE:-beta}"
-        FULL_SHA="${GITHUB_SHA}"
-        REPO="${GITHUB_REPOSITORY}"
-        COMMIT_LINK="https://github.com/${REPO}/commit/${FULL_SHA}"
+        COMMIT_LINK="https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
         RUN_LINK="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
-        # Escape user-provided changelog text for Telegram HTML.
-        CHANGELOG_HTML="${CHANGELOG}"
-        CHANGELOG_HTML="${CHANGELOG_HTML//&/&amp;}"
-        CHANGELOG_HTML="${CHANGELOG_HTML//</&lt;}"
-        CHANGELOG_HTML="${CHANGELOG_HTML//>/&gt;}"
-        CHANGELOG_HTML="${CHANGELOG_HTML//$'\r'/}"
+        # sed instead of ${var//x/y}: bash 5.2 expands an unquoted & in the
+        # replacement to the matched text, which turns "<" into "<lt;".
+        html_escape() {
+          printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+        }
 
-        # Preserve each changelog line as a bullet.
-        if [[ -n "$CHANGELOG_HTML" ]]; then
-          BULLETS=""
-          while IFS= read -r line || [[ -n "$line" ]]; do
-            [[ -n "$line" ]] || continue
-            BULLETS+="● ${line}"$'\n'
-          done <<< "$CHANGELOG_HTML"
-        else
+        # build_caption <changelog-bullets>
+        build_caption() {
+          printf '📦 <b>%s</b> 📦\n====================\n📱 %s 📱\n\n🖥️ <b>OS:</b> %s\n⚙️ <b>Type:</b> %s\n🏷️ <b>Release:</b> %s\n📝 <b>Changelog:</b>\n%s\n🔗 <b>Commit:</b>\n<a href="%s">%s</a>\n\n⬇️ <b>Manager:</b> <a href="%s">link</a>' \
+            "$KERNEL_NAME" "$VARIANT" "$OS" "${PACKAGE_MODE:-unknown}" "${RELEASE_TYPE:-beta}" \
+            "$1" "$COMMIT_LINK" "$GITHUB_SHA" "$RUN_LINK"
+        }
+
+        # Telegram rejects captions longer than 1024 characters, so changelog
+        # lines are added one by one while the whole caption still fits.
+        # The limit is measured on the escaped text, which is the safe side.
+        CAPTION_LIMIT=1000
+        CHANGELOG_CLEAN="${CHANGELOG//$'\r'/}"
+        BULLETS=""
+        TRUNCATED=false
+
+        while IFS= read -r line || [[ -n "$line" ]]; do
+          [[ -n "$line" ]] || continue
+          candidate="${BULLETS}● $(html_escape "$line")"$'\n'
+          trial="$(build_caption "$candidate")"
+          if (( ${#trial} > CAPTION_LIMIT )); then
+            TRUNCATED=true
+            break
+          fi
+          BULLETS="$candidate"
+        done <<< "$CHANGELOG_CLEAN"
+
+        if [[ "$TRUNCATED" == "true" ]]; then
+          BULLETS+="● …"$'\n'
+          log_warn "Changelog does not fit in a Telegram caption (1024 chars) and was truncated"
+          echo "Full changelog:"
+          echo "$CHANGELOG_CLEAN"
+        elif [[ -z "$BULLETS" ]]; then
           BULLETS="● No changelog provided"$'\n'
         fi
 
-        CAPTION="$(printf '📦 <b>%s</b> 📦\n====================\n📱 %s 📱\n\n🖥️ <b>OS:</b> %s\n⚙️ <b>Type:</b> %s\n🏷️ <b>Release:</b> %s\n📝 <b>Changelog:</b>\n%s\n🔗 <b>Commit:</b>\n<a href="%s">%s</a>\n\n⬇️ <b>Manager:</b> <a href="%s">link</a>' \
-          "${KERNEL_NAME:?KERNEL_NAME is required}" "${DEVICE}" "${OS:?OS is required}" "${TYPE}" "${RELEASE_LABEL}" "$BULLETS" "$COMMIT_LINK" "$FULL_SHA" "$RUN_LINK")"
+        CAPTION="$(build_caption "$BULLETS")"
 
-        echo "📤 Uploading ${ZIP_NAME} to Telegram..."
-        curl -fsS -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendDocument" \
+        log_info "Uploading $ZIP_NAME to Telegram..."
+        RESPONSE_FILE="$(mktemp)"
+        HTTP_CODE="$(curl --no-progress-meter -X POST \
+          "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendDocument" \
           -F "chat_id=${TG_CHAT_ID}" \
           -F "document=@${ZIP_PATH};filename=${ZIP_NAME}" \
           --form-string "caption=${CAPTION}" \
-          --form-string "parse_mode=HTML"
+          --form-string "parse_mode=HTML" \
+          -o "$RESPONSE_FILE" -w '%{http_code}')" || die "Could not reach the Telegram API"
 
-        echo "✅ Telegram upload finished: ${ZIP_NAME}"
+        if [[ "$HTTP_CODE" != "200" ]]; then
+          echo "Telegram API response (HTTP $HTTP_CODE):"
+          cat "$RESPONSE_FILE"
+          echo
+          die "Telegram upload failed"
+        fi
+
+        rm -f "$RESPONSE_FILE"
+        log_ok "Telegram upload finished: $ZIP_NAME"

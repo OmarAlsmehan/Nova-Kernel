@@ -13,106 +13,79 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        require_vars CLANG_VERSION CLANG_URL
 
-        TC="$HOME/toolchains"
-        TOOLCHAIN_DIR="$TC/$CLANG_VERSION"
-        BIN="$TOOLCHAIN_DIR/bin"
-        ARCHIVE="$RUNNER_TEMP/${CLANG_VERSION}-clang.archive"
+        TOOLCHAIN_DIR="$HOME/toolchains/$CLANG_VERSION"
+        CLANG_BIN="$TOOLCHAIN_DIR/bin"
+        ARCHIVE="$RUNNER_TEMP/${CLANG_VERSION}.archive"
 
         mkdir -p "$TOOLCHAIN_DIR"
-        echo "PATH=$BIN:$PATH" >> "$GITHUB_ENV"
+        echo "$CLANG_BIN" >> "$GITHUB_PATH"
 
-        if [[ -x "$BIN/clang" ]]; then
-          echo "✅ Clang cache is ready: ${CLANG_VERSION}"
+        if [[ -x "$CLANG_BIN/clang" ]]; then
+          log_ok "Clang cache is ready: $CLANG_VERSION"
           exit 0
         fi
 
-        echo "📥 Downloading compiler..."
-        rm -f "$ARCHIVE"
-        curl -fL --retry 5 --retry-delay 3 --connect-timeout 20 --max-time 1800 \
-          -o "$ARCHIVE" "$CLANG_URL"
-
-        echo "🔎 Detecting compiler archive format..."
-        FILE_TYPE="$(file -b "$ARCHIVE")"
-        echo "   $FILE_TYPE"
-
-        case "$FILE_TYPE" in
-          *"Zstandard compressed data"*)
-            echo "📦 Format: tar.zst / zstd"
-            tar --use-compress-program=unzstd -xf "$ARCHIVE" -C "$TOOLCHAIN_DIR"
-            ;;
-          *"XZ compressed data"*)
-            echo "📦 Format: tar.xz / xz"
-            tar -xJf "$ARCHIVE" -C "$TOOLCHAIN_DIR"
-            ;;
-          *"gzip compressed data"*)
-            echo "📦 Format: tar.gz / gzip"
-            tar -xzf "$ARCHIVE" -C "$TOOLCHAIN_DIR"
-            ;;
-          *"bzip2 compressed data"*)
-            echo "📦 Format: tar.bz2 / bzip2"
-            tar -xjf "$ARCHIVE" -C "$TOOLCHAIN_DIR"
-            ;;
-          *"POSIX tar archive"*|*"GNU tar archive"*|*"ustar archive"*)
-            echo "📦 Format: uncompressed tar"
-            tar -xf "$ARCHIVE" -C "$TOOLCHAIN_DIR"
-            ;;
-          *"Zip archive data"*)
-            echo "📦 Format: zip"
-            unzip -q "$ARCHIVE" -d "$TOOLCHAIN_DIR"
-            ;;
-          *)
-            echo "❌ Unsupported compiler archive format"
-            echo "   Detected: $FILE_TYPE"
-            exit 1
-            ;;
-        esac
-
+        fetch "$CLANG_URL" "$ARCHIVE" 1800
+        extract_archive "$ARCHIVE" "$TOOLCHAIN_DIR"
         rm -f "$ARCHIVE"
 
-        if [[ ! -x "$BIN/clang" ]]; then
-          echo "❌ clang executable not found after extraction"
-          echo "   Expected: $BIN/clang"
-          echo "   Toolchain directory contents:"
-          find "$TOOLCHAIN_DIR" -maxdepth 3 -type f | head -n 80 || true
-          exit 1
+        if [[ ! -x "$CLANG_BIN/clang" ]]; then
+          echo "Toolchain directory contents:"
+          find "$TOOLCHAIN_DIR" -maxdepth 3 -type f | sed -n '1,80p'
+          die "clang executable not found after extraction: $CLANG_BIN/clang"
         fi
 
-        echo "✅ Clang ready: ${CLANG_VERSION}"
+        log_ok "Clang ready: $CLANG_VERSION ($("$CLANG_BIN/clang" --version | sed -n 1p))"
 
     - name: 🔧 Fetch magiskboot and avbtool
       shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        require_vars AVBTOOL_URL
+
         TC="$HOME/toolchains"
         mkdir -p "$TC"
 
-        # Make helper tools available to every following GitHub Actions step.
         # Each `run:` step gets a fresh shell, so a plain `export PATH=...`
-        # here would not survive into pack-process.
+        # would not survive into pack-process; $GITHUB_PATH does.
         echo "$TC" >> "$GITHUB_PATH"
 
-        if [[ ! -x "$TC/magiskboot" ]]; then
-          echo "📥 Fetching magiskboot..."
-          APK_URL="$(curl -fsSL --retry 5 --retry-delay 3 https://api.github.com/repos/topjohnwu/Magisk/releases/latest \
-            | grep -oE 'https://[^\"]+\.apk' | head -n1)"
-          test -n "$APK_URL"
-          wget -q "$APK_URL" -O "$TC/magisk.apk"
+        if [[ -x "$TC/magiskboot" ]]; then
+          log_ok "magiskboot cached"
+        else
+          log_info "Resolving the latest Magisk release APK..."
+          AUTH=()
+          [[ -z "${GITHUB_TOKEN:-}" ]] || AUTH=(-H "Authorization: Bearer $GITHUB_TOKEN")
+
+          RELEASE_JSON="$RUNNER_TEMP/magisk-release.json"
+          curl -fL --retry 5 --retry-delay 3 --no-progress-meter "${AUTH[@]}" \
+            -o "$RELEASE_JSON" https://api.github.com/repos/topjohnwu/Magisk/releases/latest
+
+          APK_URL="$(jq -r '[.assets[].browser_download_url | select(endswith(".apk"))][0] // empty' "$RELEASE_JSON")"
+          [[ -n "$APK_URL" ]] || die "No .apk asset found in the latest Magisk release"
+
+          fetch "$APK_URL" "$TC/magisk.apk" 600
           unzip -p "$TC/magisk.apk" 'lib/x86_64/libmagiskboot.so' > "$TC/magiskboot"
           chmod +x "$TC/magiskboot"
-          rm -f "$TC/magisk.apk"
-        else
-          echo "✅ magiskboot cached"
+          rm -f "$TC/magisk.apk" "$RELEASE_JSON"
+          log_ok "magiskboot ready"
         fi
 
-        if [[ ! -x "$TC/avbtool" ]]; then
-          echo "📥 Fetching avbtool..."
-          curl -fsSL --retry 5 --retry-delay 3 \
-            "${AVBTOOL_URL:?AVBTOOL_URL is required}" \
-            | base64 --decode > "$TC/avbtool"
-          chmod +x "$TC/avbtool"
+        if [[ -x "$TC/avbtool" ]]; then
+          log_ok "avbtool cached"
         else
-          echo "✅ avbtool cached"
+          # googlesource serves ?format=TEXT as base64.
+          fetch "$AVBTOOL_URL" "$TC/avbtool.b64"
+          base64 --decode "$TC/avbtool.b64" > "$TC/avbtool"
+          chmod +x "$TC/avbtool"
+          rm -f "$TC/avbtool.b64"
+          log_ok "avbtool ready"
         fi
 
     - name: 📂 Restore stock image cache
@@ -125,47 +98,28 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
+        require_vars DEVICE_IMAGE STOCK_IMAGE_URL
 
-        DEVICE="${DEVICE_IMAGE:?DEVICE_IMAGE is required — did the build-env config step run?}"
-        IMAGE_URL="${STOCK_IMAGE_URL:?STOCK_IMAGE_URL is required}"
-        DEST="$HOME/toolchains/images/$DEVICE"
+        DEST="$HOME/toolchains/images/$DEVICE_IMAGE"
 
         if [[ -f "$DEST/boot.img" && -f "$DEST/vendor_boot.img" ]]; then
-          echo "✅ Stock images cached: $DEVICE"
+          log_ok "Stock images cached: $DEVICE_IMAGE"
           exit 0
         fi
 
         mkdir -p "$DEST"
-        ARCHIVE="$RUNNER_TEMP/${DEVICE}_kernel.tar"
+        ARCHIVE="$RUNNER_TEMP/${DEVICE_IMAGE}_kernel.tar"
 
-        echo "📥 Downloading stock kernel archive: $DEVICE"
-        curl -fL --retry 5 --retry-delay 3 --connect-timeout 20 --max-time 900 \
-          -o "$ARCHIVE" "$IMAGE_URL"
-
-        echo "🔎 Validating stock archive..."
-        FILE_TYPE="$(file -b "$ARCHIVE")"
-        echo "   $FILE_TYPE"
-
-        case "$FILE_TYPE" in
-          *"POSIX tar archive"*|*"GNU tar archive"*|*"ustar archive"*)
-            tar -xf "$ARCHIVE" -C "$DEST"
-            ;;
-          *)
-            echo "❌ Stock image download is not a tar archive"
-            echo "   URL: $IMAGE_URL"
-            echo "   Detected: $FILE_TYPE"
-            exit 1
-            ;;
-        esac
+        fetch "$STOCK_IMAGE_URL" "$ARCHIVE" 900
+        extract_archive "$ARCHIVE" "$DEST"
+        rm -f "$ARCHIVE"
 
         shopt -s nullglob
-        LZ4_FILES=("$DEST"/*.lz4)
-        for image in "${LZ4_FILES[@]}"; do
-          echo "🗜️ Decompressing $(basename "$image")"
+        for image in "$DEST"/*.lz4; do
+          log_info "Decompressing $(basename "$image")"
           lz4 -dm --rm "$image"
         done
 
-        [[ -f "$DEST/boot.img" ]] || { echo "❌ Missing boot.img for $DEVICE"; exit 1; }
-        [[ -f "$DEST/vendor_boot.img" ]] || { echo "❌ Missing vendor_boot.img for $DEVICE"; exit 1; }
-
-        echo "✅ Stock images ready: $DEVICE"
+        require_files "$DEST/boot.img" "$DEST/vendor_boot.img"
+        log_ok "Stock images ready: $DEVICE_IMAGE"

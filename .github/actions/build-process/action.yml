@@ -7,15 +7,22 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/common.sh"
         cd "$GITHUB_WORKSPACE"
+        require_vars VARIANT DEVICE_IMAGE OUT_DIR
 
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        echo "🚀 Starting kernel compilation"
-        echo "Device : ${VARIANT} (${DEVICE_IMAGE})"
-        echo "Jobs   : $(nproc)"
-        echo "Clang  : $(clang --version | head -n1)"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        banner "🚀 Starting kernel compilation"
+        print_kv "Device" "$VARIANT ($DEVICE_IMAGE)"
+        print_kv "Jobs" "$(nproc)"
+        print_kv "Clang" "$(clang --version | sed -n 1p)"
 
-        make -j"$(nproc)" -C "$GITHUB_WORKSPACE" O="$OUT_DIR"
+        print_kv "LTO" "${LTO_MODE:-default}"
 
-        echo "✅ Kernel compilation finished"
+        BUILD_STATUS=0
+        kmake || BUILD_STATUS=$?
+        if (( BUILD_STATUS != 0 )); then
+          print_memory_diagnostics
+          die "Kernel compilation failed (make exit status $BUILD_STATUS, LTO mode: ${LTO_MODE:-default}). Status 137 or a bare 'Killed' means the build ran out of memory."
+        fi
+
+        log_ok "Kernel compilation finished"

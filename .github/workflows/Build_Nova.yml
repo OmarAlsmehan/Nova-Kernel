@@ -18,13 +18,13 @@ on:
         required: true
         type: boolean
         default: false
-        
+
       SuSFS:
         description: "Enable SuSFS?"
         required: true
         type: boolean
         default: false
- 
+
       nomount:
         description: "Enable NoMount?"
         required: true
@@ -67,6 +67,17 @@ on:
           - syscall
           - inline
 
+      lto:
+        description: "Clang LTO mode (full needs the large swap and a long build)"
+        required: true
+        type: choice
+        default: "default"
+        options:
+          - default
+          - thin
+          - full
+          - none
+
       upload_to_telegram:
         description: "Upload build to Telegram?"
         required: true
@@ -87,6 +98,9 @@ on:
         required: false
         default: "No changelog provided"
 
+permissions:
+  contents: read
+
 concurrency:
   group: nova-build-${{ github.ref }}-${{ github.event.inputs.variant }}
   cancel-in-progress: true
@@ -98,9 +112,10 @@ env:
   KSU_REPO: ${{ github.event.inputs.ksu_repo }}
   KSU_BRANCH: ${{ github.event.inputs.ksu_branch == 'custom' && github.event.inputs.ksu_branch_custom || github.event.inputs.ksu_branch }}
   HOOK_TYPE: ${{ github.event.inputs.hook_type }}
-  # Kernel name, OS label, clang toolchain, per-device defconfig,
-  # stock image URLs, DTB name, and every external patch/tool URL
-  # now live in .github/config/nova-env.sh — loaded once by build-env.
+  LTO_MODE: ${{ github.event.inputs.lto }}
+  # Kernel name, OS label, clang toolchain, per-device values, DTB name and
+  # every external patch/tool URL live in .github/config/nova-env.sh, which
+  # build-env loads once for the whole job.
 
 jobs:
   build:
@@ -130,7 +145,7 @@ jobs:
         if: ${{ env.KERNELSU_ENABLED == 'true' }}
         timeout-minutes: 30
         uses: ./.github/actions/setup-ksu
-        
+
       - name: 🛡️ SuSFS integration
         if: ${{ env.SUSFS_ENABLED == 'true' }}
         timeout-minutes: 15
@@ -155,8 +170,12 @@ jobs:
         timeout-minutes: 15
         uses: ./.github/actions/custom-configs
 
+      - name: ⚡ LTO configuration
+        timeout-minutes: 10
+        uses: ./.github/actions/lto
+
       - name: 🚀 Build Process
-        timeout-minutes: 90
+        timeout-minutes: ${{ github.event.inputs.lto == 'full' && 240 || 90 }}
         uses: ./.github/actions/build-process
 
       - name: 📦 Build Modules
@@ -171,7 +190,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.VARIANT }}-novakernel
-          path: ${{ env.OUTPUT_DIR }}/*.zip
+          path: ${{ env.ZIP_PATH }}
           if-no-files-found: error
           compression-level: 0
 

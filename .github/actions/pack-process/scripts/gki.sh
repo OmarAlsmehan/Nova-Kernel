@@ -1,26 +1,24 @@
 #!/usr/bin/env bash
+# GKI packaging: repack boot + vendor_boot with the new kernel, then build
+# the flashable recovery zip.
 set -euo pipefail
-source "$(dirname "$0")/common.sh"
 
-print_header "GKI packaging"
-DEST="$PACKAGE_BASE"
-mkdir -p "$DEST"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/common.sh"
 
-: "${DTB_NAME:?DTB_NAME is required — check .github/config/nova-env.sh}"
+banner "GKI packaging"
+require_vars DTB_NAME PACKAGE_BASE TC_DIR DEVICE_IMAGE OUT_DIR
 
-KERNEL_IMAGE="$OUT_DIR/arch/arm64/boot/Image"
-DTB="$OUT_DIR/arch/arm64/boot/dts/vendor/qcom/$DTB_NAME"
+BOOT_DIR="$OUT_DIR/arch/arm64/boot"
+KERNEL_IMAGE="$BOOT_DIR/Image"
+DTB="$BOOT_DIR/dts/vendor/qcom/$DTB_NAME"
+DTBO_IMG="$BOOT_DIR/dtbo.img"
 BOOT_IMG="$TC_DIR/images/$DEVICE_IMAGE/boot.img"
-DTBO_IMG="$OUT_DIR/arch/arm64/boot/dtbo.img"
 VENDOR_BOOT_IMG="$TC_DIR/images/$DEVICE_IMAGE/vendor_boot.img"
 
-[[ -f "$KERNEL_IMAGE" ]] || { echo "::error::Missing kernel Image"; exit 1; }
-[[ -f "$DTB" ]] || { echo "::error::Missing DTB: $DTB"; exit 1; }
-[[ -f "$BOOT_IMG" ]] || { echo "::error::Missing boot image: $BOOT_IMG"; exit 1; }
-[[ -f "$DTBO_IMG" ]] || { echo "::error::Missing dtbo image: $DTBO_IMG"; exit 1; }
-[[ -f "$VENDOR_BOOT_IMG" ]] || { echo "::error::Missing vendor_boot image: $VENDOR_BOOT_IMG"; exit 1; }
+require_files "$KERNEL_IMAGE" "$DTB" "$DTBO_IMG" "$BOOT_IMG" "$VENDOR_BOOT_IMG"
 
-cp "$DTBO_IMG" "$DEST/dtbo.img"
-bash "$(dirname "$0")/repack-boot.sh" "$DEST" "$BOOT_IMG" "$KERNEL_IMAGE"
-bash "$(dirname "$0")/repack-vendor-boot.sh" "$DEST" "$VENDOR_BOOT_IMG" "$DTB"
-bash "$(dirname "$0")/create-zip.sh"
+cp "$DTBO_IMG" "$PACKAGE_BASE/dtbo.img"
+bash "$SCRIPT_DIR/repack-boot.sh" "$PACKAGE_BASE" "$BOOT_IMG" "$KERNEL_IMAGE"
+bash "$SCRIPT_DIR/repack-vendor-boot.sh" "$PACKAGE_BASE" "$VENDOR_BOOT_IMG" "$DTB"
+bash "$SCRIPT_DIR/create-zip.sh"
