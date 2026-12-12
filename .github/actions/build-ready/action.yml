@@ -52,8 +52,6 @@ runs:
         TC="$HOME/toolchains"
         mkdir -p "$TC"
 
-        # Each `run:` step gets a fresh shell, so a plain `export PATH=...`
-        # would not survive into pack-process; $GITHUB_PATH does.
         echo "$TC" >> "$GITHUB_PATH"
 
         if [[ -x "$TC/magiskboot" ]]; then
@@ -80,7 +78,6 @@ runs:
         if [[ -x "$TC/avbtool" ]]; then
           log_ok "avbtool cached"
         else
-          # googlesource serves ?format=TEXT as base64.
           fetch "$AVBTOOL_URL" "$TC/avbtool.b64"
           base64 --decode "$TC/avbtool.b64" > "$TC/avbtool"
           chmod +x "$TC/avbtool"

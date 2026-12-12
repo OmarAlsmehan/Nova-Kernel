@@ -11,7 +11,6 @@ runs:
         cd "$GITHUB_WORKSPACE"
         require_vars DEFCONFIG DEVICE_IMAGE KERNEL_NAME VARIANT OUT_DIR
 
-        # Vendor symbol lists that are merged into the KMI symbol list.
         KMI_EXTRA_LISTS=(
           cuttlefish db845c exynos exynosauto fcnt galaxy goldfish hikey960 imx
           oneplus microsoft oplus qcom sony sonywalkman sunxi trimble unisoc
@@ -39,7 +38,6 @@ runs:
           "KMI_ENFORCED=0"
         )
 
-        # Export for this step and persist the same set for the compile step.
         ENV_NAMES=()
         for entry in "${KERNEL_ENV[@]}"; do
           export "$entry"

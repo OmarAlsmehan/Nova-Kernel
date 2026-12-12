@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# Pack-process helpers, sourced by every script in this directory.
-# Generic helpers (logging, validation, build paths) live in .github/lib/common.sh.
 set -euo pipefail
 
 source "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}/.github/lib/common.sh"
 
-# Sets KSU_VERSION_SUFFIX to "-<version>" for KSU builds, or "" otherwise.
 resolve_ksu_version_suffix() {
   KSU_VERSION_SUFFIX=""
   [[ "$BUILD_TYPE" == "KSU" ]] || return 0
@@ -25,8 +22,6 @@ resolve_ksu_version_suffix() {
   fi
 }
 
-# Computes ZIP_NAME / ZIP_PATH once, so every packaging script shares them.
-# Needs resolve_build_type and resolve_package_paths first.
 make_zip_name() {
   require_vars KERNEL_NAME OS VARIANT PACKAGE_BASE
   resolve_ksu_version_suffix

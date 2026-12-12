@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Entry point of the pack-process action: picks GKI or AnyKernel3 packaging
-# depending on whether kernel modules were built, then publishes the result
-# (zip path, size, checksum) to the following workflow steps.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,10 +8,7 @@ resolve_build_type
 resolve_package_paths
 make_zip_name
 
-banner "${KERNEL_NAME} — Pack Process"
-print_kv "Device" "$DEVICE_IMAGE ($VARIANT)"
-print_kv "Type" "$BUILD_TYPE"
-print_kv "Package" "$ZIP_NAME"
+log_info "Packing $ZIP_NAME ($DEVICE_IMAGE, $BUILD_TYPE)"
 
 shopt -s nullglob
 MODULE_FILES=("$MODULES_DIR"/*.ko)
@@ -40,9 +34,5 @@ ZIP_SHA256="$(sha256sum "$ZIP_PATH" | awk '{print $1}')"
 ZIP_SIZE="$(du -sh "$ZIP_PATH" | cut -f1)"
 persist_env KO_COUNT PACKAGE_MODE ZIP_PATH ZIP_NAME ZIP_SHA256 ZIP_SIZE
 
-echo
-banner "  ✅ Package ready"
-print_kv "Name" "$ZIP_NAME"
-print_kv "Mode" "$PACKAGE_MODE"
-print_kv "Size" "$ZIP_SIZE"
-print_kv "SHA256" "$ZIP_SHA256"
+log_ok "Package ready: $ZIP_NAME ($PACKAGE_MODE, $ZIP_SIZE)"
+echo "SHA256: $ZIP_SHA256"

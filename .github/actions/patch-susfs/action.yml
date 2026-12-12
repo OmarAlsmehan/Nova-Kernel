@@ -11,7 +11,6 @@ runs:
         cd "$GITHUB_WORKSPACE"
         require_vars SUSFS_PATCH_URL RESUKISU_SETUP_URL DEFCONFIG
 
-        banner "🛡️ SuSFS integration"
         apply_remote_patch "$SUSFS_PATCH_URL"
         run_remote_script "$RESUKISU_SETUP_URL"
 

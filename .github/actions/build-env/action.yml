@@ -13,9 +13,6 @@ runs:
         source "$CONFIG_FILE"
         resolve_device_config "${VARIANT:?VARIANT is required}"
 
-        # Export every plain KEY="value" line of the config file, so adding a
-        # variable there needs no change here. Per-device values are skipped:
-        # they are exported once, already resolved for the current variant.
         mapfile -t CONFIG_VARS < <(
           grep -oE '^[A-Z][A-Z0-9_]*=' "$CONFIG_FILE" \
             | tr -d '=' \
@@ -38,7 +35,6 @@ runs:
         set -euo pipefail
         source "$GITHUB_WORKSPACE/.github/lib/common.sh"
 
-        banner "📦 Installing build dependencies"
         sudo apt-get update
         sudo apt-get install -y \
           git curl wget unzip tar zstd lz4 zip patch file jq \
@@ -62,16 +58,12 @@ runs:
         free -h
         swapon --show
 
-        # Drop the runner's own small swap first: it sits on the same disk and
-        # would otherwise take space away from the new swap file.
         if [[ -n "$(swapon --show --noheadings)" ]]; then
           log_info "Disabling existing swap"
           sudo swapoff -a
         fi
         sudo rm -f /mnt/swapfile /swapfile "$SWAP_PATH"
 
-        # The swap file lives on the volume with room for it. If that volume
-        # is too small, shrink the swap and say so instead of failing later.
         SWAP_DIR="$(dirname "$SWAP_PATH")"
         AVAIL_GB="$(df --output=avail -BG "$SWAP_DIR" | tail -n1 | tr -dc '0-9')"
         MARGIN_GB=3

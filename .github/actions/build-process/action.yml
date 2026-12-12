@@ -11,15 +11,12 @@ runs:
         cd "$GITHUB_WORKSPACE"
         require_vars VARIANT DEVICE_IMAGE OUT_DIR
 
-        banner "🚀 Starting kernel compilation"
-        print_kv "Device" "$VARIANT ($DEVICE_IMAGE)"
-        print_kv "Jobs" "$(nproc)"
-        print_kv "Clang" "$(clang --version | sed -n 1p)"
+        log_info "Building $VARIANT ($DEVICE_IMAGE) | jobs: $(build_jobs) | LTO: ${LTO_MODE:-default} | $(clang --version | sed -n 1p)"
 
-        print_kv "LTO" "${LTO_MODE:-default}"
-
+        start_memory_monitor "${MEMORY_LOG_INTERVAL_SEC:-60}"
         BUILD_STATUS=0
         kmake || BUILD_STATUS=$?
+        stop_memory_monitor
         if (( BUILD_STATUS != 0 )); then
           print_memory_diagnostics
           die "Kernel compilation failed (make exit status $BUILD_STATUS, LTO mode: ${LTO_MODE:-default}). Status 137 or a bare 'Killed' means the build ran out of memory."

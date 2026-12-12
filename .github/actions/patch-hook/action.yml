@@ -12,10 +12,7 @@ runs:
         require_files fs/exec.c
 
         HOOK="${HOOK_TYPE:-kprobes}"
-        banner "🪝 Kernel hook: $HOOK"
 
-        # A hook is either a plain patch (scope-min, rksu) or a script that
-        # patches the tree itself (syscall, inline).
         PATCH_URL=""
         SCRIPT_URL=""
         case "$HOOK" in

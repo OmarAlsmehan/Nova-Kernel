@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Usage: repack-boot.sh <dest-dir> <stock-boot.img> <kernel-image>
-# Replaces the kernel inside the stock boot.img and writes <dest-dir>/boot.img.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
