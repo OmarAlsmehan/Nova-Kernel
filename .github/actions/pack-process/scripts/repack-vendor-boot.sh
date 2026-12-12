@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Usage: repack-vendor-boot.sh <dest-dir> <stock-vendor_boot.img> <dtb>
-# Rebuilds vendor_boot with the new DTB, an fstab that accepts erofs/ext4/f2fs,
-# the device touch-screen/sensor firmware and the staged kernel modules.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,9 +12,6 @@ require_vars DEVICE_IMAGE MODULES_DIR GITHUB_WORKSPACE
 cp "$IMAGE" "$DEST/vendor_boot.img"
 avbtool erase_footer --image "$DEST/vendor_boot.img"
 
-# For the first system/vendor/product/odm entry of an fstab, emit one line per
-# filesystem type (erofs, ext4, f2fs) so any of them mounts. Other lines are
-# copied unchanged. Usage: expand_fstab <input> > <output>
 expand_fstab() {
   awk '
     BEGIN { OFS = "\t"; split("erofs ext4 f2fs", fs, " ") }
@@ -33,8 +27,6 @@ expand_fstab() {
 
 CPIO_TODO=()
 
-# add_firmware <subdir> <file>...
-# Copies firmware/<subdir>/<file> from the repository to lib/firmware/<subdir>/ in the ramdisk.
 add_firmware() {
   local subdir="$1"
   shift
@@ -55,8 +47,7 @@ mkdir -p "$TMP"
 (
   cd "$TMP"
 
-  # magiskboot returns 3 for a valid vendor_boot image; accept it instead of
-  # letting `set -e` abort the packaging step.
+  # magiskboot exits 3 for a valid vendor_boot
   rc=0
   magiskboot unpack -h ../vendor_boot.img || rc=$?
   case "$rc" in
@@ -95,8 +86,6 @@ mkdir -p "$TMP"
   CPIO_TODO+=("rm -r lib/modules")
   CPIO_TODO+=("mkdir 0755 lib/modules")
 
-  # Ship the complete module set exactly as staged by build-modules:
-  # .ko files + modules.alias + modules.dep + modules.load + modules.softdep.
   shopt -s nullglob
   for module in "$MODULES_DIR"/*; do
     [[ -f "$module" ]] || continue

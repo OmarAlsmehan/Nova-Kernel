@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-# GKI packaging: repack boot + vendor_boot with the new kernel, then build
-# the flashable recovery zip.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
-banner "GKI packaging"
 require_vars DTB_NAME PACKAGE_BASE TC_DIR DEVICE_IMAGE OUT_DIR
 
 BOOT_DIR="$OUT_DIR/arch/arm64/boot"

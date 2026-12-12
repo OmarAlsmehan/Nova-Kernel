@@ -11,17 +11,12 @@ runs:
         cd "$GITHUB_WORKSPACE"
         require_vars KSU_SETUP_URL KSU_REPO KSU_BRANCH
 
-        banner "🧩 KernelSU integration"
-        print_kv "Repository" "$KSU_REPO"
-        print_kv "Branch" "$KSU_BRANCH"
+        log_info "KernelSU: $KSU_REPO ($KSU_BRANCH)"
 
-        # The upstream setup script wires KernelSU into drivers/ (symlink,
-        # Makefile, Kconfig) and clones upstream into ./KernelSU. That checkout
-        # is then replaced by the configured fork; the wiring points at
-        # ./KernelSU/kernel, so it stays valid.
         rm -rf KernelSU
         run_remote_script "$KSU_SETUP_URL"
 
+        # the setup script links drivers/ to ./KernelSU; swap its checkout for the fork
         rm -rf KernelSU
         git clone --depth=1 --filter=blob:none --single-branch -b "$KSU_BRANCH" "$KSU_REPO" KernelSU
 

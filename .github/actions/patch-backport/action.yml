@@ -12,7 +12,6 @@ runs:
         require_vars BACKPORT_PATCH_URL
         require_files fs/namespace.c
 
-        banner "🧱 Kernel backport patches"
         if grep -q "path_umount" fs/namespace.c; then
           log_info "Backport already present"
         else

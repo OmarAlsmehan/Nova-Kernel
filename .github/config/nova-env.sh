@@ -38,6 +38,11 @@ SWAP_PATH="/mnt/swapfile"
 SWAP_SIZE_GB="10"
 SWAP_SIZE_GB_LTO_FULL="25"
 
+# ── Build diagnostics and Full LTO memory relief ─────────────────────────────
+MEMORY_LOG_INTERVAL_SEC="60"
+LTO_FULL_DISABLE_DEBUG_INFO="true"
+LTO_FULL_JOBS="2"
+
 # ── Per-device: defconfig ─────────────────────────────────
 DEFCONFIG_A73XQ="lineage-a73xq_defconfig"
 DEFCONFIG_A52SXQ="lineage-a52sxq_defconfig"

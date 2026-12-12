@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Builds the flashable recovery zip (boot, dtbo, vendor_boot) at $ZIP_PATH.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,9 +19,7 @@ for image in boot dtbo vendor_boot; do
   cp "$PACKAGE_BASE/$image.img" "$IMG_DIR/$image.img"
 done
 
-cat > "$META_DIR/updater-script" <<'UPDATER_EOF'
-# Dummy file; update-binary is a shell script.
-UPDATER_EOF
+echo '# Dummy file; update-binary is a shell script.' > "$META_DIR/updater-script"
 
 cat > "$META_DIR/update-binary" <<'FLASH_EOF'
 #!/sbin/sh
@@ -63,7 +60,6 @@ abort() {
     exit 1
 }
 
-# flash_image <image-name> <partition-name> <progress>
 flash_image() {
     ui_print "→ Flashing $1.img..."
     dd if="$TMPDIR/$1.img" of="/dev/block/bootdevice/by-name/$2" || abort "Failed to flash $1.img — aborting."

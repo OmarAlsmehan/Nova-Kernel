@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# AnyKernel3 packaging: drop Image / dtb / dtbo into an AnyKernel3 tree and zip it.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
-banner "AnyKernel3 packaging"
 require_vars KERNEL_NAME AK3_REPO DTB_NAME OUT_DIR ZIP_PATH
 
 BOOT_DIR="$OUT_DIR/arch/arm64/boot"

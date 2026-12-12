@@ -36,22 +36,16 @@ runs:
         COMMIT_LINK="https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
         RUN_LINK="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
-        # sed instead of ${var//x/y}: bash 5.2 expands an unquoted & in the
-        # replacement to the matched text, which turns "<" into "<lt;".
         html_escape() {
           printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
         }
 
-        # build_caption <changelog-bullets>
         build_caption() {
           printf '📦 <b>%s</b> 📦\n====================\n📱 %s 📱\n\n🖥️ <b>OS:</b> %s\n⚙️ <b>Type:</b> %s\n🏷️ <b>Release:</b> %s\n📝 <b>Changelog:</b>\n%s\n🔗 <b>Commit:</b>\n<a href="%s">%s</a>\n\n⬇️ <b>Manager:</b> <a href="%s">link</a>' \
             "$KERNEL_NAME" "$VARIANT" "$OS" "${PACKAGE_MODE:-unknown}" "${RELEASE_TYPE:-beta}" \
             "$1" "$COMMIT_LINK" "$GITHUB_SHA" "$RUN_LINK"
         }
 
-        # Telegram rejects captions longer than 1024 characters, so changelog
-        # lines are added one by one while the whole caption still fits.
-        # The limit is measured on the escaped text, which is the safe side.
         CAPTION_LIMIT=1000
         CHANGELOG_CLEAN="${CHANGELOG//$'\r'/}"
         BULLETS=""
