@@ -765,9 +765,18 @@ static void scm_req_update_concurrency_params(struct wlan_objmgr_vdev *vdev,
 						(SCAN_CTS_DURATION_MS_MAX -
 					SCAN_ROAM_SCAN_CHANNEL_SWITCH_TIME));
 			}
-			if (!policy_mgr_is_hw_dbs_capable(psoc) ||
-			    (policy_mgr_is_hw_dbs_capable(psoc) &&
-			     WLAN_REG_IS_5GHZ_CH_FREQ(ap_chan_freq))) {
+			/*
+			 * On non-DBS hardware (e.g. WCN6750), shrinking
+			 * dwell_time_passive down to dwell_time_active
+			 * (~28-40 ms) drops below the standard 102.4 ms AP
+			 * beacon interval and hides passive/DFS 5 GHz
+			 * networks whenever a client is connected to SoftAP.
+			 * Keep the concurrent passive dwell time (110 ms)
+			 * for non-DBS SAP so 5 GHz DFS/passive APs remain
+			 * discoverable.
+			 */
+			if (policy_mgr_is_hw_dbs_capable(psoc) &&
+			    WLAN_REG_IS_5GHZ_CH_FREQ(ap_chan_freq)) {
 				req->scan_req.dwell_time_passive =
 					req->scan_req.dwell_time_active;
 			}
