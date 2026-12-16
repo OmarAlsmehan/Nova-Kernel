@@ -234,6 +234,8 @@ QDF_STATUS reg_set_country(struct wlan_objmgr_pdev *pdev,
 	struct set_country cc;
 	struct wlan_objmgr_psoc *psoc;
 	struct cc_regdmn_s rd;
+	uint8_t fallback_cc[REG_ALPHA2_LEN + 1];
+	bool remapped = false;
 	uint8_t pdev_id;
 	uint8_t phy_id;
 
@@ -263,11 +265,30 @@ QDF_STATUS reg_set_country(struct wlan_objmgr_pdev *pdev,
 		return QDF_STATUS_E_INVAL;
 	}
 
+	/*
+	 * Countries omitted from Qualcomm's regulatory database (e.g. SY/Syria)
+	 * are rejected by WCN6750 regdb.bin with REG_CURRENT_ALPHA2_NOT_FOUND,
+	 * leaving phy#0 stuck in world regdomain ("00") with all 5 GHz channels
+	 * locked to NO-IR/passive-only. Remap unsupported alpha2 codes to AE
+	 * (2.4 GHz ch 1-13 + 5 GHz UNII-1/2/2e/3 + 6 GHz active).
+	 */
+	if (!reg_is_world_alpha2(country) &&
+	    !QDF_IS_STATUS_SUCCESS(reg_is_country_code_valid(country))) {
+		reg_info("Unsupported country %.2s, falling back to AE",
+			 country);
+		fallback_cc[0] = 'A';
+		fallback_cc[1] = 'E';
+		fallback_cc[2] = '\0';
+		country = fallback_cc;
+		remapped = true;
+	}
+
 	if (!qdf_mem_cmp(psoc_reg->cur_country, country, REG_ALPHA2_LEN)) {
 		if (psoc_reg->cc_src == SOURCE_USERSPACE ||
 		    psoc_reg->cc_src == SOURCE_CORE) {
 			reg_debug("country is not different");
-			return QDF_STATUS_E_INVAL;
+			return remapped ? QDF_STATUS_E_ALREADY :
+					  QDF_STATUS_E_INVAL;
 		}
 	}
 
