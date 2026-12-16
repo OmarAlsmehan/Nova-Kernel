@@ -984,8 +984,15 @@ wlan_scan_global_init(struct wlan_objmgr_psoc *psoc,
 	scan_obj->allow_bss_with_incomplete_ie =
 		cfg_get(psoc, CFG_SCAN_ALLOW_BSS_WITH_CORRUPTED_IE);
 
-	scan_obj->scan_def.skip_6g_and_indoor_freq =
-		cfg_get(psoc, CFG_SKIP_6GHZ_AND_INDOOR_FREQ_SCAN);
+	/*
+	 * Samsung's qca6750 WCNSS_qcom_cfg.ini sets
+	 * skip_6g_and_indoor_freq_scan=1, which causes non-DBS WCN6750 to
+	 * drop all 5 GHz INDOOR_ONLY channels (e.g. ch 36-64 / 5180-5320 MHz
+	 * in BR/EU/AE) from STA scan, connect and roam whenever SoftAP
+	 * (swlan0) is active. Keep it disabled so 5 GHz Wi-Fi stays visible
+	 * and usable alongside Mobile Hotspot.
+	 */
+	scan_obj->scan_def.skip_6g_and_indoor_freq = false;
 
 	/* init scan id seed */
 	qdf_atomic_init(&scan_obj->scan_ids);
