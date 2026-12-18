@@ -1,0 +1,132 @@
+name: Upload to Telegram
+description: Upload the generated NovaKernel package to Telegram
+inputs:
+  bot-token:
+    description: Telegram bot token
+    required: true
+  chat-id:
+    description: Telegram chat ID
+    required: true
+  release-type:
+    description: Release type
+    required: false
+    default: beta
+  changelog:
+    description: Release changelog
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: 📤 Upload package
+      shell: bash
+      env:
+        TG_BOT_TOKEN: ${{ inputs.bot-token }}
+        TG_CHAT_ID: ${{ inputs.chat-id }}
+        KSU_REPO: ${{ env.KSU_REPO }}
+        KERNELSU_ENABLED: ${{ env.KERNELSU_ENABLED }}
+        RELEASE_TYPE: ${{ inputs.release-type }}
+        CHANGELOG: ${{ inputs.changelog }}
+      run: |
+        set -euo pipefail
+
+        : "${TG_BOT_TOKEN:?Missing repository secret TG_BOT_TOKEN}"
+        : "${TG_CHAT_ID:?Missing repository secret TG_CHAT_ID}"
+        : "${ZIP_PATH:?ZIP_PATH is required}"
+
+        DEVICE="${VARIANT}"
+        RELEASE_LABEL="${RELEASE_TYPE:-beta}"
+        FULL_SHA="${GITHUB_SHA}"
+        SHORT_SHA="${FULL_SHA:0:7}"
+        REPO="${GITHUB_REPOSITORY}"
+        COMMIT_LINK="https://github.com/${REPO}/commit/${FULL_SHA}"
+        RUN_LINK="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+        # Clean trailing .git from repo URL if present
+        KSU_LINK="${KSU_REPO:-}"
+        KSU_LINK="${KSU_LINK%.git}"
+
+        KSU_LINE=""
+        MANAGER_LINE=""
+
+        if [[ "${KERNELSU_ENABLED:-false}" == "true" ]]; then
+          KSU_DRIVER_VER=""
+          if [[ -n "${OUT_DIR:-}" && -f "$OUT_DIR/drivers/kernelsu/.ksu.o.cmd" ]]; then
+            KSU_DRIVER_VER="$(grep -oP -- '-DKSU_VERSION=\K[0-9]+' "$OUT_DIR/drivers/kernelsu/.ksu.o.cmd" | head -n1 || true)"
+          elif [[ -n "${OUT_DIR:-}" && -d "$OUT_DIR/drivers/kernelsu" ]]; then
+            KSU_CMD_FILE="$(find "$OUT_DIR/drivers/kernelsu" -maxdepth 2 -name '.*.o.cmd' | head -n1 || true)"
+            if [[ -n "$KSU_CMD_FILE" ]]; then
+              KSU_DRIVER_VER="$(grep -oP -- '-DKSU_VERSION=\K[0-9]+' "$KSU_CMD_FILE" | head -n1 || true)"
+            fi
+          fi
+
+          if [[ -n "$KSU_DRIVER_VER" ]]; then
+            KSU_LINE=$'\n'"🧩 <b>KernelSU:</b> <code>${KSU_DRIVER_VER}</code>"
+          else
+            KSU_LINE=$'\n'"🧩 <b>KernelSU:</b> Yes"
+          fi
+
+          if [[ -n "$KSU_LINK" ]]; then
+            MANAGER_LINE=$'\n'"⬇️ <b>Manager:</b> <a href=\"${KSU_LINK}\">Link</a>"
+          fi
+        fi
+
+        CHANGELOG_HTML="${CHANGELOG}"
+        CHANGELOG_HTML="${CHANGELOG_HTML//&/&amp;}"
+        CHANGELOG_HTML="${CHANGELOG_HTML//</&lt;}"
+        CHANGELOG_HTML="${CHANGELOG_HTML//>/&gt;}"
+        CHANGELOG_HTML="${CHANGELOG_HTML//$'\r'/}"
+
+        if [[ -n "$CHANGELOG_HTML" ]]; then
+          BULLETS=""
+          while IFS= read -r line || [[ -n "$line" ]]; do
+            [[ -n "$line" ]] || continue
+            BULLETS+="● ${line}"$'\n'
+          done <<< "$CHANGELOG_HTML"
+          BULLETS="${BULLETS%$'\n'}"
+        else
+          BULLETS="● No changelog provided"
+        fi
+
+        CAPTION="$(cat <<EOF
+        🚀 <b>${KERNEL_NAME:?KERNEL_NAME is required}</b> — <code>${DEVICE}</code>
+        ━━━━━━━━━━━━━━━━━━━━
+
+        🖥️ <b>OS:</b> ${OS:?OS is required}${KSU_LINE}
+        🏷️ <b>Release:</b> ${RELEASE_LABEL}
+
+        📝 <b>Changelog:</b>
+        <blockquote>${BULLETS}</blockquote>
+
+        🔗 <b>Commit:</b> <a href="${COMMIT_LINK}">${SHORT_SHA}</a>${MANAGER_LINE}
+        🛠️ <b>GitHub Run:</b> <a href="${RUN_LINK}">View Run</a>
+        EOF
+        )"
+
+        CURL_ARGS=(
+          --fail-with-body
+          --show-error
+          --no-progress-meter
+          -X POST
+          "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendDocument"
+          -F "chat_id=${TG_CHAT_ID}"
+          -F "document=@${ZIP_PATH};filename=${ZIP_NAME}"
+          --form-string "caption=${CAPTION}"
+          --form-string "parse_mode=HTML"
+        )
+
+        # Route each device build to its matching Telegram forum topic (stable group only).
+        if [[ "${RELEASE_LABEL}" == "stable" ]]; then
+          case "${VARIANT}" in
+            a73xq)  TG_THREAD_ID=3 ;;
+            m52xq)  TG_THREAD_ID=4 ;;
+            a52sxq) TG_THREAD_ID=5 ;;
+            *) echo "::error::No Telegram topic configured for variant: ${VARIANT}"; exit 1 ;;
+          esac
+          CURL_ARGS+=(-F "message_thread_id=${TG_THREAD_ID}")
+        fi
+
+        echo "📤 Uploading ${ZIP_NAME} to Telegram (${RELEASE_LABEL} → ${TG_CHAT_ID})..."
+        curl "${CURL_ARGS[@]}"
+
+        echo "✅ Telegram upload finished: ${ZIP_NAME}"
