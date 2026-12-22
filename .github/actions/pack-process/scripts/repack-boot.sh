@@ -14,12 +14,12 @@ local_tmp="$DEST/.boot-tmp"
 rm -rf "$local_tmp"
 mkdir -p "$local_tmp"
 (
-    cd "$local_tmp"
-    magiskboot unpack ../boot.img
-    rm -f kernel
-    cp "$KERNEL_IMAGE" kernel
-    magiskboot repack ../boot.img boot.img
-    mv -f boot.img ../boot.img
+  cd "$local_tmp"
+  magiskboot unpack ../boot.img
+  rm -f kernel
+  cp "$KERNEL_IMAGE" kernel
+  magiskboot repack ../boot.img boot.img
+  mv -f boot.img ../boot.img
 )
 rm -rf "$local_tmp"
 

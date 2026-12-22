@@ -16,8 +16,14 @@ else
 fi
 
 BACKPORT_STATUS="disabled"
+KSU_SUMMARY="false"
 if [[ "${KERNELSU_ENABLED:-false}" == "true" ]]; then
   BACKPORT_STATUS="auto"
+  if [[ -n "${KSU_DRIVER_VER:-}" ]]; then
+    KSU_SUMMARY="true (${KSU_DRIVER_VER})"
+  else
+    KSU_SUMMARY="true"
+  fi
 fi
 
 row() {
@@ -36,7 +42,7 @@ row() {
   row "Kernel release" "${KERNEL_RELEASE:-n/a}"
   row "Clang" "${CLANG_VERSION:-unknown}"
   row "Build duration" "$DURATION"
-  row "KernelSU" "${KERNELSU_ENABLED:-false}"
+  row "KernelSU" "$KSU_SUMMARY"
   row "NoMount" "${NOMOUNT_ENABLED:-false}"
   row "Hook" "${HOOK_TYPE:-kprobes}"
   row "Backport" "$BACKPORT_STATUS"

@@ -1,14 +1,18 @@
 name: Upload to Telegram
-description: Upload the generated NovaKernel package to Telegram
+description: Upload the generated NovaKernel package to Telegram.
 inputs:
   bot-token:
     description: Telegram bot token
     required: true
   release-type:
-    description: selftest, beta or stable (decides the chat)
+    description: selftest, beta, or stable (determines target chat)
     required: true
   changelog:
     description: Release changelog
+    required: false
+    default: ''
+  release-url:
+    description: Optional GitHub Release URL (included on stable releases)
     required: false
     default: ''
 runs:
@@ -20,4 +24,5 @@ runs:
         TG_BOT_TOKEN: ${{ inputs.bot-token }}
         RELEASE_TYPE: ${{ inputs.release-type }}
         CHANGELOG: ${{ inputs.changelog }}
+        RELEASE_URL: ${{ inputs.release-url }}
       run: bash "$GITHUB_ACTION_PATH/scripts/upload.sh"
