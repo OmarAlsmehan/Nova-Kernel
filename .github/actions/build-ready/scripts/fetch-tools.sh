@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Fetch magiskboot, avbtool, banner and AnyKernel3.
+# Fetch magiskboot, avbtool, banner, and AnyKernel3.
 set -euo pipefail
 # shellcheck disable=SC1091
 source "$GITHUB_WORKSPACE/.github/lib/log.sh"
+
+mark_stage "Fetch helper tools"
 
 TOOLS_DIR="${TOOLS_DIR:-$HOME/toolchains/tools}"
 mkdir -p "$TOOLS_DIR"
@@ -16,10 +18,10 @@ if [[ ! -x "$TOOLS_DIR/magiskboot" ]]; then
   "${CURL[@]}" -H "Authorization: Bearer ${GITHUB_TOKEN:?GITHUB_TOKEN is required}" \
     -o "$MAGISK_JSON" "https://api.github.com/repos/topjohnwu/Magisk/releases/latest"
 
-  mapfile -t APK_URLS < <(grep -oE 'https://[^"]+\.apk' "$MAGISK_JSON")
+  mapfile -t APK_URLS < <(grep -oE 'https://[^"]+\.apk' "$MAGISK_JSON" || true)
   APK_URL="${APK_URLS[0]:-}"
   if [[ -z "$APK_URL" ]]; then
-    log_error "No APK URL in the GitHub API response:"
+    log_error "No APK URL found in Magisk GitHub API response:"
     cat "$MAGISK_JSON"
     exit 1
   fi

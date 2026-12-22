@@ -1,5 +1,5 @@
 name: Job summary
-description: Generate the NovaKernel GitHub Actions job summary
+description: Generate the NovaKernel GitHub Actions job summary.
 runs:
   using: composite
   steps:
