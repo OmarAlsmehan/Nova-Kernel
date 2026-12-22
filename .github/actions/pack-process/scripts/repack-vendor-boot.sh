@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# shellcheck disable=SC1091
 source "$(dirname "$0")/common.sh"
+# Firmware lists (DEVICE_FIRMWARE) live in .github/config/nova-env.sh
+# shellcheck disable=SC1091
+source "$GITHUB_WORKSPACE/.github/config/nova-env.sh"
+resolve_device_config "$VARIANT"
 
 DEST="$1"
 IMAGE="$2"
@@ -17,10 +22,10 @@ mkdir -p "$TMP"
     magiskboot unpack -h ../vendor_boot.img || {
         rc=$?
         if (( rc != 3 )); then
-            echo "::error::Failed to unpack vendor_boot.img (magiskboot status: $rc)"
+            log_error "Failed to unpack vendor_boot.img (magiskboot status: $rc)"
             exit "$rc"
         fi
-        echo "ℹ️ vendor_boot image detected (magiskboot status 3)"
+        log_info "vendor_boot image detected (magiskboot status 3)"
     }
 
     sed -Ei 's/(name=SRP[[:alnum:]]*)[0-9]{3}/\1001/' header
@@ -36,45 +41,18 @@ mkdir -p "$TMP"
     CPIO_TODO+=("add 0644 first_stage_ramdisk/fstab.qcom fstab.qcom.new")
     CPIO_TODO+=("mkdir 0755 lib/firmware")
 
-    case "$DEVICE_IMAGE" in
-        A73)
-            FWDIR="lib/firmware/tsp_synaptics"
-            SRCDIR="$GITHUB_WORKSPACE/firmware/tsp_synaptics"
-            CPIO_TODO+=("mkdir 0755 ${FWDIR}")
-            for f in s3908_a73xq_boe.bin s3908_a73xq_csot.bin s3908_a73xq_sdc.bin s3908_a73xq_sdc_4th.bin; do
-                [[ -f "$SRCDIR/$f" ]] || { echo "::error::Missing firmware: $SRCDIR/$f"; exit 1; }
-                CPIO_TODO+=("add 0644 ${FWDIR}/${f} ${SRCDIR}/${f}")
-            done
-            ;;
-        A52S)
-            FWDIR="lib/firmware/tsp_stm"
-            SRCDIR="$GITHUB_WORKSPACE/firmware/tsp_stm"
-            CPIO_TODO+=("mkdir 0755 ${FWDIR}")
-            [[ -f "$SRCDIR/fts5cu56a_a52sxq.bin" ]] || { echo "::error::Missing firmware: $SRCDIR/fts5cu56a_a52sxq.bin"; exit 1; }
-            CPIO_TODO+=("add 0644 ${FWDIR}/fts5cu56a_a52sxq.bin ${SRCDIR}/fts5cu56a_a52sxq.bin")
-            ;;
-        M52)
-            FWDIR="lib/firmware/abov"
-            SRCDIR="$GITHUB_WORKSPACE/firmware/abov"
-            CPIO_TODO+=("mkdir 0755 ${FWDIR}")
-            for f in a96t356_m52xq.bin a96t356_m52xq_sub.bin; do
-                [[ -f "$SRCDIR/$f" ]] || { echo "::error::Missing firmware: $SRCDIR/$f"; exit 1; }
-                CPIO_TODO+=("add 0644 ${FWDIR}/${f} ${SRCDIR}/${f}")
-            done
+    added_dirs=" "
+    for entry in "${DEVICE_FIRMWARE[@]}"; do
+        source_file="$GITHUB_WORKSPACE/firmware/$entry"
+        [[ -f "$source_file" ]] || { log_error "Missing firmware: $source_file"; exit 1; }
 
-            FWDIR2="lib/firmware/tsp_synaptics"
-            SRCDIR2="$GITHUB_WORKSPACE/firmware/tsp_synaptics"
-            CPIO_TODO+=("mkdir 0755 ${FWDIR2}")
-            for f in s3908_m52xq.bin s3908_m52xq_boe.bin s3908_m52xq_sdc.bin; do
-                [[ -f "$SRCDIR2/$f" ]] || { echo "::error::Missing firmware: $SRCDIR2/$f"; exit 1; }
-                CPIO_TODO+=("add 0644 ${FWDIR2}/${f} ${SRCDIR2}/${f}")
-            done
-            ;;
-        *)
-            echo "::error::Unsupported DEVICE_IMAGE: $DEVICE_IMAGE"
-            exit 1
-            ;;
-    esac
+        target_dir="lib/firmware/$(dirname "$entry")"
+        if [[ "$added_dirs" != *" $target_dir "* ]]; then
+            CPIO_TODO+=("mkdir 0755 $target_dir")
+            added_dirs+="$target_dir "
+        fi
+        CPIO_TODO+=("add 0644 lib/firmware/$entry $source_file")
+    done
 
     CPIO_TODO+=("rm -r lib/modules")
     CPIO_TODO+=("mkdir 0755 lib/modules")
@@ -94,4 +72,4 @@ mkdir -p "$TMP"
 )
 rm -rf "$TMP"
 
-echo "✅ vendor_boot.img repacked"
+log_ok "vendor_boot.img repacked"

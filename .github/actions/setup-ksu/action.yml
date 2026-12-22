@@ -7,15 +7,14 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/log.sh"
         cd "$GITHUB_WORKSPACE"
         REPO="${KSU_REPO:-https://github.com/KernelSU-Next/KernelSU-Next.git}"
         BRANCH="${KSU_BRANCH:-legacy}"
 
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        echo "🧩 KernelSU integration"
-        echo "Repository: ${REPO}"
-        echo "Branch    : ${BRANCH}"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        log_header "KernelSU integration"
+        log_kv "Repository" "$REPO"
+        log_kv "Branch" "$BRANCH"
 
         rm -rf KernelSU
         echo "Running KernelSU setup script..."
@@ -27,5 +26,4 @@ runs:
         rm -rf KernelSU
         git clone --depth=1 --filter=blob:none --single-branch -b "$BRANCH" "$REPO" KernelSU
 
-        echo "✅ KernelSU integration finished"
-        echo "ℹ️  This step intentionally does not run make."
+        log_ok "KernelSU integration finished (this step does not run make)"

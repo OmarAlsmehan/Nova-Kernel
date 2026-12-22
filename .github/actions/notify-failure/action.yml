@@ -1,0 +1,14 @@
+name: Notify failure
+description: Send a Telegram failure report to the owner
+inputs:
+  bot-token:
+    description: Telegram bot token
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: 🚨 Send failure report
+      shell: bash
+      env:
+        TG_BOT_TOKEN: ${{ inputs.bot-token }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/notify.sh"
