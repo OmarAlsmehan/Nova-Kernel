@@ -2,6 +2,9 @@
 set -euo pipefail
 # shellcheck disable=SC1091
 source "$GITHUB_WORKSPACE/.github/lib/log.sh"
+trap log_endgroup EXIT
+
+mark_stage "Download stock images"
 
 DEVICE="${DEVICE_IMAGE:?DEVICE_IMAGE is required}"
 IMAGE_URL="${STOCK_IMAGE_URL:?STOCK_IMAGE_URL is required}"
@@ -36,6 +39,7 @@ rm -f "$ARCHIVE"
 
 shopt -s nullglob
 LZ4_FILES=("$DEST"/*.lz4)
+shopt -u nullglob
 for image in "${LZ4_FILES[@]}"; do
   log_info "Decompressing $(basename "$image")"
   lz4 -dm --rm "$image"

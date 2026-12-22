@@ -1,5 +1,5 @@
 name: Kernel backport patches
-description: Apply the existing backport patch set.
+description: Apply the KernelSU backport patch set.
 runs:
   using: composite
   steps:
@@ -9,6 +9,8 @@ runs:
         set -euo pipefail
         source "$GITHUB_WORKSPACE/.github/lib/log.sh"
         cd "$GITHUB_WORKSPACE"
+        mark_stage "Kernel backport patches"
+
         log_header "Kernel backport patches"
         if [[ -f fs/namespace.c ]] && grep -q "path_umount" fs/namespace.c; then
           log_info "Backport already present"

@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # values are consumed by the scripts that source this file
+# shellcheck disable=SC2034  # variables are consumed by scripts that source this file
 # ============================================================
-# NovaKernel — centralized build configuration
-# Edit values HERE. One variable per line, nothing packed.
-# Loaded once by .github/actions/build-env (first step) and
-# exported to $GITHUB_ENV for every later step in the job.
+# NovaKernel — Centralized Build Configuration
+# Edit project settings, URLs, Telegram IDs, and devices HERE.
 # ============================================================
 
 # ── Project ───────────────────────────────────────────────
@@ -14,7 +12,7 @@ KERNEL_NAME="NovaKernel"
 CLANG_VERSION="neutron-clang-06092026"
 CLANG_URL="https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/06092026/neutron-clang-06092026.tar.zst"
 
-# ── External tool / patch sources ────────────────────────
+# ── External tools & patch sources ────────────────────────
 AVBTOOL_URL="https://android.googlesource.com/platform/external/avb/+/refs/heads/main/avbtool.py?format=TEXT"
 KSU_SETUP_URL="https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh"
 NOMOUNT_SETUP_URL="https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh"
@@ -28,10 +26,10 @@ HOOK_PATCH_URL_INLINE="https://raw.githubusercontent.com/JackA1ltman/NonGKI_Kern
 AK3_REPO="https://github.com/OmarAlsmehan/AnyKernel3.git"
 AK3_BANNER_URL="https://raw.githubusercontent.com/OmarAlsmehan/AnyKernel3/refs/heads/master/banner"
 
-# ── DTB (confirmed identical across all three devices) ────
+# ── DTB (shared across SM7325 devices) ────────────────────
 DTB_NAME="yupik.dtb"
 
-# ── Telegram ──────────────────────────────────────────────
+# ── Telegram chat IDs ─────────────────────────────────────
 TG_CHAT_ID_OWNER="6175587431"
 TG_CHAT_ID_SELFTEST="6175587431"
 TG_CHAT_ID_BETA="-1003772496305"
@@ -39,11 +37,11 @@ TG_CHAT_ID_STABLE="-1005994279467"
 
 # ── Per-device settings ───────────────────────────────────
 # Usage: resolve_device_config <variant>
-# Needs GITHUB_WORKSPACE (kernel source root) to detect OS and DEFCONFIG.
-# DEVICE_FIRMWARE: files added to vendor_boot, relative to firmware/.
+# Auto-detects OS (AOSP vs OneUI) and DEFCONFIG from arch/arm64/configs/.
+# DEVICE_FIRMWARE paths are relative to firmware/ in the kernel repo.
 resolve_device_config() {
   local variant="$1"
-  local configs="$GITHUB_WORKSPACE/arch/arm64/configs"
+  local configs="${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}/arch/arm64/configs"
 
   case "$variant" in
     a73xq)
@@ -86,7 +84,6 @@ resolve_device_config() {
       ;;
   esac
 
-  # OS and defconfig are detected from the kernel tree.
   if [[ -f "$configs/lineage-${variant}_defconfig" ]]; then
     OS="AOSP"
     DEFCONFIG="lineage-${variant}_defconfig"
@@ -94,7 +91,7 @@ resolve_device_config() {
     OS="OneUI"
     DEFCONFIG="${variant}_defconfig"
   else
-    echo "::error::No defconfig for ${variant}. Checked: $configs/lineage-${variant}_defconfig and $configs/${variant}_defconfig"
+    echo "::error::No defconfig found for ${variant}. Checked: $configs/lineage-${variant}_defconfig and $configs/${variant}_defconfig"
     exit 1
   fi
 }

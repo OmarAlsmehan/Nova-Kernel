@@ -1,5 +1,5 @@
 name: Kernel hook patch
-description: Apply the selected non-kprobe KernelSU hook.
+description: Apply the selected non-kprobes KernelSU hook.
 runs:
   using: composite
   steps:

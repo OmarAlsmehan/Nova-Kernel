@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Load the central config and export it to every later step of the job.
+# Load centralized config and export it to $GITHUB_ENV for all subsequent steps.
 set -euo pipefail
 # shellcheck disable=SC1091
 source "$GITHUB_WORKSPACE/.github/lib/log.sh"
 # shellcheck disable=SC1091
 source "$GITHUB_WORKSPACE/.github/config/nova-env.sh"
 
+mark_stage "Load centralized config"
 resolve_device_config "$VARIANT"
 
 TOOLS_HASH="$(printf '%s\n%s\n%s' "$AVBTOOL_URL" "$AK3_REPO" "$AK3_BANNER_URL" | sha256sum | cut -c1-12)"
@@ -32,6 +33,7 @@ EXPORTS=(
   STOCK_IMAGE_URL
   BOOTLOADER_PATTERN
   TG_THREAD_ID
+  TG_CHAT_ID_OWNER
   TG_CHAT_ID_SELFTEST
   TG_CHAT_ID_BETA
   TG_CHAT_ID_STABLE
@@ -40,10 +42,11 @@ EXPORTS=(
 )
 
 for name in "${EXPORTS[@]}"; do
-  echo "${name}=${!name}" >> "$GITHUB_ENV"
+  printf '%s=%s\n' "$name" "${!name}" >> "$GITHUB_ENV"
 done
 
 log_header "Config loaded"
 log_kv "Variant" "$VARIANT ($DEVICE_IMAGE)"
-log_kv "OS" "$OS"
+log_kv "Detected OS" "$OS"
 log_kv "Defconfig" "$DEFCONFIG"
+log_kv "Toolchain" "$CLANG_VERSION"

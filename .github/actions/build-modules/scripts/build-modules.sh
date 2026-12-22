@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Install the built kernel modules and stage them for packaging.
+# Install built kernel modules and stage them for packaging.
 set -euo pipefail
 # shellcheck disable=SC1091
 source "$GITHUB_WORKSPACE/.github/lib/log.sh"
 cd "$GITHUB_WORKSPACE"
+
+mark_stage "Build modules"
 
 [[ -f "$OUT_DIR/include/config/kernel.release" ]] || {
   log_error "kernel.release not found; kernel build did not finish"
@@ -38,13 +40,13 @@ done
 if [[ -f "$MODOUT/modules.dep" ]]; then
   sed -i 's|\(kernel/[^: ]*/\)\([^: ]*\.ko\)|/lib/modules/\2|g' "$MODOUT/modules.dep"
 else
-  log_info "modules.dep not found, skipping path rewrite"
+  log_info "modules.dep not found — skipping path rewrite"
 fi
 
 if [[ -f "$MODOUT/modules.load" ]]; then
   sed -i 's|.*/||g' "$MODOUT/modules.load"
 else
-  log_info "modules.load not found, skipping path rewrite"
+  log_info "modules.load not found — skipping path rewrite"
 fi
 
 KO_COUNT="$(find "$MODOUT" -type f -name '*.ko' | wc -l)"

@@ -1,5 +1,5 @@
 name: Compilation environment preparation
-description: Install the host dependencies and configure the build environment.
+description: Load centralized config, install host dependencies, configure swap, and initialize build paths.
 runs:
   using: composite
   steps:
@@ -17,23 +17,28 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/log.sh"
+        mark_stage "Configure swap"
         if swapon --show=NAME --noheadings | grep -qx "/swapfile"; then
-          echo "✅ /swapfile is already active"
+          log_ok "/swapfile is already active"
         else
-          if [[ ! -f /swapfile ]]; then
-            sudo fallocate -l 4G /swapfile
-          fi
+          [[ -f /swapfile ]] || sudo fallocate -l 4G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
         fi
-        echo "Swap: $(free -h | awk '/Swap:/ {print $2}')"
+        log_info "Swap: $(free -h | awk '/Swap:/ {print $2}')"
 
     - name: 🧭 Initialize build paths
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/log.sh"
+        mark_stage "Initialize build paths"
         mkdir -p "$HOME/toolchains" "$HOME/toolchains/tools" "$HOME/toolchains/images"
-        echo "TC_DIR=$HOME/toolchains" >> "$GITHUB_ENV"
-        echo "TOOLS_DIR=$HOME/toolchains/tools" >> "$GITHUB_ENV"
-        echo "OUT_DIR=$GITHUB_WORKSPACE/out" >> "$GITHUB_ENV"
+        {
+          echo "TC_DIR=$HOME/toolchains"
+          echo "TOOLS_DIR=$HOME/toolchains/tools"
+          echo "OUT_DIR=$GITHUB_WORKSPACE/out"
+        } >> "$GITHUB_ENV"
+        log_ok "Build directories initialized"

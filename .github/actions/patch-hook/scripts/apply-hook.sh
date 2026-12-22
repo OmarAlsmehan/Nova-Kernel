@@ -6,6 +6,7 @@ source "$GITHUB_WORKSPACE/.github/lib/log.sh"
 cd "$GITHUB_WORKSPACE"
 
 HOOK="${HOOK_TYPE:-kprobes}"
+mark_stage "Kernel hook patch (${HOOK})"
 log_header "Kernel hook: ${HOOK}"
 
 fetch() {
@@ -18,7 +19,7 @@ apply_patch_once() {
     log_info "Hook already present"
   else
     fetch "$url" "$file"
-    patch -p1 < "$file"
+    patch --forward -p1 < "$file"
   fi
 }
 
@@ -42,7 +43,7 @@ case "$HOOK" in
     run_hook_script "${HOOK_PATCH_URL_INLINE:?}" susfs_inline_hook_patches.sh
     ;;
   kprobes)
-    log_warn "kprobes reached patch-hook, this should be unreachable"
+    log_warn "kprobes reached patch-hook — skipping"
     ;;
   *)
     log_error "Unsupported hook: $HOOK"

@@ -1,5 +1,5 @@
 name: Notify failure
-description: Send a Telegram failure report to the owner
+description: Send a Telegram failure report to the owner's private chat.
 inputs:
   bot-token:
     description: Telegram bot token

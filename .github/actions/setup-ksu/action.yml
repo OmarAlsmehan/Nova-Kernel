@@ -1,5 +1,5 @@
 name: KernelSU integration
-description: Integrate KernelSU-Next without compiling the kernel.
+description: Integrate KernelSU into the kernel source tree without compiling.
 runs:
   using: composite
   steps:
@@ -9,6 +9,8 @@ runs:
         set -euo pipefail
         source "$GITHUB_WORKSPACE/.github/lib/log.sh"
         cd "$GITHUB_WORKSPACE"
+        mark_stage "KernelSU integration"
+
         REPO="${KSU_REPO:-https://github.com/KernelSU-Next/KernelSU-Next.git}"
         BRANCH="${KSU_BRANCH:-legacy}"
 
@@ -16,8 +18,10 @@ runs:
         log_kv "Repository" "$REPO"
         log_kv "Branch" "$BRANCH"
 
+        # Run upstream setup.sh to wire Kconfig/Makefile/drivers/kernelsu symlink,
+        # then replace KernelSU/ with the requested fork and branch.
         rm -rf KernelSU
-        echo "Running KernelSU setup script..."
+        log_info "Running KernelSU setup script..."
         curl --fail-with-body -L --show-error --no-progress-meter --retry 3 \
           -o "$RUNNER_TEMP/ksu_setup.sh" "${KSU_SETUP_URL:?KSU_SETUP_URL is required}"
         chmod +x "$RUNNER_TEMP/ksu_setup.sh"
@@ -26,4 +30,9 @@ runs:
         rm -rf KernelSU
         git clone --depth=1 --filter=blob:none --single-branch -b "$BRANCH" "$REPO" KernelSU
 
-        log_ok "KernelSU integration finished (this step does not run make)"
+        if [[ ! -f drivers/kernelsu/Kconfig ]]; then
+          log_error "drivers/kernelsu/Kconfig is missing after cloning $REPO ($BRANCH)"
+          exit 1
+        fi
+
+        log_ok "KernelSU integration finished"

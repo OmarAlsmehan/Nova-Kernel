@@ -1,5 +1,5 @@
 name: Get necessary tools
-description: Download and cache the compiler, image tools, AnyKernel3 and stock kernel images.
+description: Download and cache the compiler, image tools, AnyKernel3, and stock kernel images.
 runs:
   using: composite
   steps:
@@ -14,23 +14,27 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/scripts/download-clang.sh"
 
     - name: 📂 Restore helper tools cache
+      if: ${{ env.DRY_RUN != 'true' }}
       uses: actions/cache@v4
       with:
         path: ~/toolchains/tools
         key: novakernel-tools-${{ runner.os }}-${{ env.TOOLS_HASH }}
 
     - name: 🔧 Fetch magiskboot, avbtool, banner & AnyKernel3
+      if: ${{ env.DRY_RUN != 'true' }}
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/scripts/fetch-tools.sh"
 
     - name: 📂 Restore stock image cache
+      if: ${{ env.DRY_RUN != 'true' }}
       uses: actions/cache@v4
       with:
         path: ~/toolchains/images/${{ env.DEVICE_IMAGE }}
         key: novakernel-stock-${{ env.DEVICE_IMAGE }}-${{ env.STOCK_HASH }}
 
     - name: 📥 Download stock images
+      if: ${{ env.DRY_RUN != 'true' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/scripts/download-stock.sh"

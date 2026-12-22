@@ -2,6 +2,9 @@
 set -euo pipefail
 # shellcheck disable=SC1091
 source "$GITHUB_WORKSPACE/.github/lib/log.sh"
+trap log_endgroup EXIT
+
+mark_stage "Download compiler"
 
 TOOLCHAIN_DIR="$HOME/toolchains/$CLANG_VERSION"
 BIN="$TOOLCHAIN_DIR/bin"
@@ -53,7 +56,7 @@ rm -f "$ARCHIVE"
 log_endgroup
 
 if [[ ! -x "$BIN/clang" ]]; then
-  log_error "clang not found after extraction, expected: $BIN/clang"
+  log_error "clang not found after extraction (expected: $BIN/clang)"
   find "$TOOLCHAIN_DIR" -maxdepth 3 -type f
   exit 1
 fi

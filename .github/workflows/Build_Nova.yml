@@ -123,10 +123,20 @@ jobs:
           KSU_BRANCH_CHOICE: ${{ github.event.inputs.ksu_branch }}
           KSU_BRANCH_CUSTOM: ${{ github.event.inputs.ksu_branch_custom }}
         run: |
-          if [[ "$KSU_BRANCH_CHOICE" == "custom" && -z "$KSU_BRANCH_CUSTOM" ]]; then
-            echo "::error::ksu_branch is 'custom' but ksu_branch_custom is empty"
+          set -euo pipefail
+          source "$GITHUB_WORKSPACE/.github/lib/log.sh"
+          mark_stage "Validate inputs"
+
+          if [[ "$KERNELSU_ENABLED" == "true" && "$KSU_BRANCH_CHOICE" == "custom" && -z "$KSU_BRANCH_CUSTOM" ]]; then
+            log_error "ksu_branch is 'custom' but ksu_branch_custom is empty"
             exit 1
           fi
+
+          if [[ "$KERNELSU_ENABLED" != "true" && "$HOOK_TYPE" != "kprobes" ]]; then
+            log_warn "hook_type='${HOOK_TYPE}' is ignored because kernelsu is disabled"
+          fi
+
+          log_ok "Inputs validated"
 
       - name: ⌛ Compilation environment preparation
         uses: ./.github/actions/build-env
@@ -187,17 +197,32 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.VARIANT }}-novakernel
-          path: ${{ env.ZIP_PATH }}
+          path: |
+            ${{ env.ZIP_PATH }}
+            ${{ env.META_PATH }}
           if-no-files-found: error
           compression-level: 0
 
+      # selftest & beta upload immediately per device.
+      # stable uploads atomically inside the release job after ALL devices pass.
       - name: 📤 Upload to Telegram
-        if: ${{ success() && env.DRY_RUN != 'true' && github.event.inputs.upload_to_telegram == 'true' }}
+        if: ${{ success() && env.DRY_RUN != 'true' && github.event.inputs.upload_to_telegram == 'true' && github.event.inputs.release_type != 'stable' }}
         uses: ./.github/actions/upload-telegram
         with:
           bot-token: ${{ secrets.TG_BOT_TOKEN }}
           release-type: ${{ github.event.inputs.release_type }}
           changelog: ${{ github.event.inputs.changelog }}
+
+      - name: 📎 Upload failure logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.VARIANT }}-failure-logs
+          path: |
+            ${{ runner.temp }}/build.log
+            ${{ github.workspace }}/out/.config
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: 📋 Job summary
         if: always()
@@ -210,7 +235,7 @@ jobs:
           bot-token: ${{ secrets.TG_BOT_TOKEN }}
 
   release:
-    name: "🏷️ GitHub Release"
+    name: "🏷️ Stable Release & Publish"
     needs: build
     if: ${{ success() && github.event.inputs.release_type == 'stable' && github.event.inputs.dry_run != 'true' }}
     runs-on: ubuntu-24.04
@@ -236,19 +261,98 @@ jobs:
           CHANGELOG: ${{ github.event.inputs.changelog }}
         run: |
           set -euo pipefail
-          source .github/lib/log.sh
-          source .github/config/nova-env.sh
+          source "$GITHUB_WORKSPACE/.github/lib/log.sh"
+          source "$GITHUB_WORKSPACE/.github/config/nova-env.sh"
 
-          TAG="${KERNEL_NAME}-$(date +%Y%m%d-%H%M)-${GITHUB_SHA:0:7}"
-          printf '%s\n' "$CHANGELOG" > "$RUNNER_TEMP/notes.md"
+          shopt -s nullglob
+          META_FILES=(dist/meta-*.env)
+          shopt -u nullglob
+          (( ${#META_FILES[@]} > 0 )) || { log_error "No device metadata files found in dist/"; exit 1; }
 
-          cd dist
-          sha256sum -- *.zip > SHA256SUMS.txt
-          log_header "Release ${TAG}"
-          cat SHA256SUMS.txt
+          # Read detected OS from the first device's metadata.
+          # shellcheck disable=SC1090
+          source "${META_FILES[0]}"
+          TAG="${KERNEL_NAME}-${OS}-$(date +%Y%m%d-%H%M)-${GITHUB_SHA:0:7}"
 
-          gh release create "$TAG" ./*.zip SHA256SUMS.txt \
+          (
+            cd dist
+            sha256sum -- *.zip > SHA256SUMS.txt
+          )
+
+          {
+            echo "## 🚀 ${KERNEL_NAME} (${OS}) — Stable Release"
+            echo
+            echo "### 📝 Changelog"
+            printf '%s\n' "$CHANGELOG"
+            echo
+            echo "### 📦 Packages"
+            echo "| Device | Mode | Size | Package |"
+            echo "|:--|:--|:--|:--|"
+            for meta in "${META_FILES[@]}"; do
+              # shellcheck disable=SC1090
+              source "$meta"
+              printf '| `%s` | `%s` | `%s` | `%s` |\n' "$VARIANT" "$PACKAGE_MODE" "$ZIP_SIZE" "$ZIP_NAME"
+            done
+          } > "$RUNNER_TEMP/notes.md"
+
+          log_header "Creating GitHub Release: ${TAG}"
+          cat dist/SHA256SUMS.txt
+
+          mark_stage "Create GitHub Release"
+          RELEASE_URL="$(gh release create "$TAG" dist/*.zip dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "$TAG" \
-            --notes-file "$RUNNER_TEMP/notes.md"
+            --notes-file "$RUNNER_TEMP/notes.md" | tail -n1)"
+
+          {
+            echo "OS=$OS"
+            echo "RELEASE_URL=$RELEASE_URL"
+          } >> "$GITHUB_ENV"
+          log_ok "GitHub Release published: ${RELEASE_URL}"
+
+          {
+            echo "## 🏷️ ${TAG}"
+            echo
+            echo "🔗 **Release:** ${RELEASE_URL}"
+            echo
+            echo '```text'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 📤 Publish stable packages to Telegram
+        if: ${{ github.event.inputs.upload_to_telegram == 'true' }}
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          RELEASE_TYPE: stable
+          CHANGELOG: ${{ github.event.inputs.changelog }}
+        run: |
+          set -euo pipefail
+          source "$GITHUB_WORKSPACE/.github/lib/log.sh"
+          source "$GITHUB_WORKSPACE/.github/config/nova-env.sh"
+
+          mark_stage "Publish stable packages to Telegram"
+          shopt -s nullglob
+          META_FILES=(dist/meta-*.env)
+          shopt -u nullglob
+
+          for meta in "${META_FILES[@]}"; do
+            (
+              # shellcheck disable=SC1090
+              source "$meta"
+              export VARIANT DEVICE_IMAGE KERNEL_NAME OS KERNEL_RELEASE PACKAGE_MODE
+              export ZIP_NAME ZIP_SIZE ZIP_SHA256 KERNELSU_ENABLED KSU_DRIVER_VER KSU_REPO TG_THREAD_ID
+              export ZIP_PATH="$GITHUB_WORKSPACE/dist/$ZIP_NAME"
+              export TG_CHAT_ID_STABLE
+              bash "$GITHUB_WORKSPACE/.github/actions/upload-telegram/scripts/upload.sh"
+            )
+          done
+
+      - name: 🚨 Notify release failure
+        if: ${{ failure() }}
+        env:
+          VARIANT: release
+        uses: ./.github/actions/notify-failure
+        with:
+          bot-token: ${{ secrets.TG_BOT_TOKEN }}
