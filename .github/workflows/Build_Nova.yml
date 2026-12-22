@@ -68,15 +68,25 @@ on:
         description: "Release type"
         required: true
         type: choice
-        default: "beta"
+        default: "selftest"
         options:
-          - stable
+          - selftest
           - beta
+          - stable
+
+      dry_run:
+        description: "Dry run (patches & config check only, skip compilation)"
+        required: false
+        type: boolean
+        default: false
 
       changelog:
         description: "Build changelog / notes"
         required: false
         default: "No changelog provided"
+
+permissions:
+  contents: read
 
 concurrency:
   group: nova-build-${{ github.ref }}-${{ github.event.inputs.variant }}
@@ -88,6 +98,7 @@ env:
   KSU_REPO: ${{ github.event.inputs.ksu_repo }}
   KSU_BRANCH: ${{ github.event.inputs.ksu_branch == 'custom' && github.event.inputs.ksu_branch_custom || github.event.inputs.ksu_branch }}
   HOOK_TYPE: ${{ github.event.inputs.hook_type }}
+  DRY_RUN: ${{ github.event.inputs.dry_run }}
 
 jobs:
   build:
@@ -106,6 +117,16 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
+
+      - name: 🔎 Validate inputs
+        env:
+          KSU_BRANCH_CHOICE: ${{ github.event.inputs.ksu_branch }}
+          KSU_BRANCH_CUSTOM: ${{ github.event.inputs.ksu_branch_custom }}
+        run: |
+          if [[ "$KSU_BRANCH_CHOICE" == "custom" && -z "$KSU_BRANCH_CUSTOM" ]]; then
+            echo "::error::ksu_branch is 'custom' but ksu_branch_custom is empty"
+            exit 1
+          fi
 
       - name: ⌛ Compilation environment preparation
         uses: ./.github/actions/build-env
@@ -138,24 +159,31 @@ jobs:
         uses: ./.github/actions/custom-configs
 
       - name: ⚡ Setup ccache
+        if: ${{ env.DRY_RUN != 'true' }}
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: nova-ccache-${{ matrix.device }}-ksu-${{ env.KERNELSU_ENABLED }}-${{ env.CLANG_VERSION }}
+          key: nova-ccache-${{ matrix.device }}-ksu-${{ env.KERNELSU_ENABLED }}-${{ env.CLANG_VERSION }}-hook-${{ env.HOOK_TYPE }}-nomount-${{ env.NOMOUNT_ENABLED }}
+          restore-keys: |
+            nova-ccache-${{ matrix.device }}-ksu-${{ env.KERNELSU_ENABLED }}-${{ env.CLANG_VERSION }}
           max-size: 2G
 
       - name: 🚀 Build Process
+        if: ${{ env.DRY_RUN != 'true' }}
         timeout-minutes: 90
         uses: ./.github/actions/build-process
 
       - name: 📦 Build Modules
+        if: ${{ env.DRY_RUN != 'true' }}
         timeout-minutes: 20
         uses: ./.github/actions/build-modules
 
       - name: 🔩 Pack Process
+        if: ${{ env.DRY_RUN != 'true' }}
         timeout-minutes: 30
         uses: ./.github/actions/pack-process
 
       - name: 📤 Upload artifact
+        if: ${{ env.DRY_RUN != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.VARIANT }}-novakernel
@@ -164,14 +192,63 @@ jobs:
           compression-level: 0
 
       - name: 📤 Upload to Telegram
-        if: ${{ success() && github.event.inputs.upload_to_telegram == 'true' }}
+        if: ${{ success() && env.DRY_RUN != 'true' && github.event.inputs.upload_to_telegram == 'true' }}
         uses: ./.github/actions/upload-telegram
         with:
           bot-token: ${{ secrets.TG_BOT_TOKEN }}
-          chat-id: ${{ github.event.inputs.release_type == 'beta' && '-1003772496305' || '-1005994279467' }}
           release-type: ${{ github.event.inputs.release_type }}
           changelog: ${{ github.event.inputs.changelog }}
 
       - name: 📋 Job summary
         if: always()
         uses: ./.github/actions/job-summary
+
+      - name: 🚨 Notify failure
+        if: ${{ failure() }}
+        uses: ./.github/actions/notify-failure
+        with:
+          bot-token: ${{ secrets.TG_BOT_TOKEN }}
+
+  release:
+    name: "🏷️ GitHub Release"
+    needs: build
+    if: ${{ success() && github.event.inputs.release_type == 'stable' && github.event.inputs.dry_run != 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: ⏰ Checkout CI files
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github
+
+      - name: 📥 Download all device packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: "*-novakernel"
+          merge-multiple: true
+
+      - name: 🏷️ Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHANGELOG: ${{ github.event.inputs.changelog }}
+        run: |
+          set -euo pipefail
+          source .github/lib/log.sh
+          source .github/config/nova-env.sh
+
+          TAG="${KERNEL_NAME}-$(date +%Y%m%d-%H%M)-${GITHUB_SHA:0:7}"
+          printf '%s\n' "$CHANGELOG" > "$RUNNER_TEMP/notes.md"
+
+          cd dist
+          sha256sum -- *.zip > SHA256SUMS.txt
+          log_header "Release ${TAG}"
+          cat SHA256SUMS.txt
+
+          gh release create "$TAG" ./*.zip SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md"

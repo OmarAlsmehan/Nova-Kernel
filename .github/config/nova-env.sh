@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # values are consumed by the scripts that source this file
 # ============================================================
 # NovaKernel — centralized build configuration
 # Edit values HERE. One variable per line, nothing packed.
@@ -8,7 +9,6 @@
 
 # ── Project ───────────────────────────────────────────────
 KERNEL_NAME="NovaKernel"
-OS="AOSP"
 
 # ── Toolchain ─────────────────────────────────────────────
 CLANG_VERSION="neutron-clang-06092026"
@@ -31,29 +31,70 @@ AK3_BANNER_URL="https://raw.githubusercontent.com/OmarAlsmehan/AnyKernel3/refs/h
 # ── DTB (confirmed identical across all three devices) ────
 DTB_NAME="yupik.dtb"
 
-# ── Per-device: defconfig ─────────────────────────────────
-DEFCONFIG_A73XQ="lineage-a73xq_defconfig"
-DEFCONFIG_A52SXQ="lineage-a52sxq_defconfig"
-DEFCONFIG_M52XQ="lineage-m52xq_defconfig"
+# ── Telegram ──────────────────────────────────────────────
+TG_CHAT_ID_OWNER="6175587431"
+TG_CHAT_ID_SELFTEST="6175587431"
+TG_CHAT_ID_BETA="-1003772496305"
+TG_CHAT_ID_STABLE="-1005994279467"
 
-# ── Per-device: image folder name ─────────────────────────
-DEVICE_IMAGE_A73XQ="A73"
-DEVICE_IMAGE_A52SXQ="A52S"
-DEVICE_IMAGE_M52XQ="M52"
-
-# ── Per-device: stock kernel image URL ────────────────────
-STOCK_IMAGE_URL_A73XQ="https://github.com/nicodotgit/proprietary_vendor_samsung_a73xq/releases/download/A736BXXSAGZA1_ODM/A736BXXSAGZA1_kernel.tar"
-STOCK_IMAGE_URL_A52SXQ="https://github.com/RisenID/proprietary_vendor_samsung_a52sxq/releases/download/A528BXXUAGXK8_BTU/A528BXXUAGXK8_kernel.tar"
-STOCK_IMAGE_URL_M52XQ="https://github.com/Mesa-Labs-Archive/proprietary_vendor_samsung_m52xq/releases/download/M526BXXS4CWL2_ZTO/M526BXXS4CWL2_kernel.tar"
-
+# ── Per-device settings ───────────────────────────────────
+# Usage: resolve_device_config <variant>
+# Needs GITHUB_WORKSPACE (kernel source root) to detect OS and DEFCONFIG.
+# DEVICE_FIRMWARE: files added to vendor_boot, relative to firmware/.
 resolve_device_config() {
-  local variant_upper
-  variant_upper="$(echo "$1" | tr '[:lower:]' '[:upper:]')"
-  local img_var="DEVICE_IMAGE_${variant_upper}"
-  local cfg_var="DEFCONFIG_${variant_upper}"
-  local url_var="STOCK_IMAGE_URL_${variant_upper}"
-  DEVICE_IMAGE="${!img_var:?Unknown device variant: $1}"
-  DEFCONFIG="${!cfg_var:?Unknown device variant: $1}"
-  STOCK_IMAGE_URL="${!url_var:?Unknown device variant: $1}"
-  export DEVICE_IMAGE DEFCONFIG STOCK_IMAGE_URL
+  local variant="$1"
+  local configs="$GITHUB_WORKSPACE/arch/arm64/configs"
+
+  case "$variant" in
+    a73xq)
+      DEVICE_IMAGE="A73"
+      STOCK_IMAGE_URL="https://github.com/nicodotgit/proprietary_vendor_samsung_a73xq/releases/download/A736BXXSAGZA1_ODM/A736BXXSAGZA1_kernel.tar"
+      TG_THREAD_ID="3"
+      BOOTLOADER_PATTERN="A736"
+      DEVICE_FIRMWARE=(
+        "tsp_synaptics/s3908_a73xq_boe.bin"
+        "tsp_synaptics/s3908_a73xq_csot.bin"
+        "tsp_synaptics/s3908_a73xq_sdc.bin"
+        "tsp_synaptics/s3908_a73xq_sdc_4th.bin"
+      )
+      ;;
+    a52sxq)
+      DEVICE_IMAGE="A52S"
+      STOCK_IMAGE_URL="https://github.com/RisenID/proprietary_vendor_samsung_a52sxq/releases/download/A528BXXUAGXK8_BTU/A528BXXUAGXK8_kernel.tar"
+      TG_THREAD_ID="5"
+      BOOTLOADER_PATTERN="A528"
+      DEVICE_FIRMWARE=(
+        "tsp_stm/fts5cu56a_a52sxq.bin"
+      )
+      ;;
+    m52xq)
+      DEVICE_IMAGE="M52"
+      STOCK_IMAGE_URL="https://github.com/Mesa-Labs-Archive/proprietary_vendor_samsung_m52xq/releases/download/M526BXXS4CWL2_ZTO/M526BXXS4CWL2_kernel.tar"
+      TG_THREAD_ID="4"
+      BOOTLOADER_PATTERN="M526"
+      DEVICE_FIRMWARE=(
+        "abov/a96t356_m52xq.bin"
+        "abov/a96t356_m52xq_sub.bin"
+        "tsp_synaptics/s3908_m52xq.bin"
+        "tsp_synaptics/s3908_m52xq_boe.bin"
+        "tsp_synaptics/s3908_m52xq_sdc.bin"
+      )
+      ;;
+    *)
+      echo "::error::Unknown device variant: $variant"
+      exit 1
+      ;;
+  esac
+
+  # OS and defconfig are detected from the kernel tree.
+  if [[ -f "$configs/lineage-${variant}_defconfig" ]]; then
+    OS="AOSP"
+    DEFCONFIG="lineage-${variant}_defconfig"
+  elif [[ -f "$configs/${variant}_defconfig" ]]; then
+    OS="OneUI"
+    DEFCONFIG="${variant}_defconfig"
+  else
+    echo "::error::No defconfig for ${variant}. Checked: $configs/lineage-${variant}_defconfig and $configs/${variant}_defconfig"
+    exit 1
+  fi
 }
