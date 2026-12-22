@@ -7,20 +7,28 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        source "$GITHUB_WORKSPACE/.github/lib/log.sh"
         cd "$GITHUB_WORKSPACE"
 
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        echo "🚀 Starting kernel compilation"
-        echo "Device : ${VARIANT} (${DEVICE_IMAGE})"
-        echo "Jobs   : $(nproc)"
-        echo "Clang  : $(clang --version | head -n1)"
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        log_header "Kernel compilation"
+        log_kv "Device" "${VARIANT} (${DEVICE_IMAGE})"
+        log_kv "Jobs" "$(nproc)"
+        log_kv "Clang" "$(clang --version | head -n1)"
 
         export CCACHE_COMPILERCHECK="string:${CLANG_VERSION}"
         export CCACHE_SLOPPINESS="time_macros,file_macro"
-        make -j"$(nproc)" -C "$GITHUB_WORKSPACE" O="$OUT_DIR" CC="ccache clang"
 
-        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-        echo "⚡ ccache stats"
-        ccache -s || true
-        echo "✅ Kernel compilation finished"
+        # Record the duration even when make fails.
+        SECONDS=0
+        trap 'echo "BUILD_DURATION=$SECONDS" >> "$GITHUB_ENV"' EXIT
+
+        make -j"$(nproc)" -C "$GITHUB_WORKSPACE" O="$OUT_DIR" CC="ccache clang" 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+        KERNEL_RELEASE="$(cat "$OUT_DIR/include/config/kernel.release")"
+        echo "KERNEL_RELEASE=$KERNEL_RELEASE" >> "$GITHUB_ENV"
+
+        log_header "ccache stats"
+        if ! ccache -s; then
+          log_warn "ccache stats unavailable"
+        fi
+        log_ok "Kernel compilation finished"

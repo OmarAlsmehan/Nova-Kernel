@@ -1,16 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-print_header() {
-    echo
-    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    echo "  $1"
-    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-}
-
-print_kv() {
-    printf '  %-12s %s\n' "$1:" "$2"
-}
+# shellcheck disable=SC1091
+source "$GITHUB_WORKSPACE/.github/lib/log.sh"
 
 resolve_build_type() {
     if [[ "${KERNELSU_ENABLED:-false}" == "true" ]]; then
@@ -35,8 +27,8 @@ resolve_package_paths() {
 
 get_ksu_version() {
     local cmd="$OUT_DIR/drivers/kernelsu/.ksu.o.cmd"
-    if [[ "$BUILD_TYPE" == "KSU" && -f "$cmd" ]]; then
-        grep -oP -- '-DKSU_VERSION=\K[0-9]+' "$cmd" | sed 's/^/-/' | head -n1 || true
+    if [[ "$BUILD_TYPE" == "KSU" && -f "$cmd" ]] && [[ "$(<"$cmd")" =~ -DKSU_VERSION=([0-9]+) ]]; then
+        echo "-${BASH_REMATCH[1]}"
     fi
 }
 

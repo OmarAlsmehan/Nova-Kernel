@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# shellcheck disable=SC1091
+source "$GITHUB_WORKSPACE/.github/lib/log.sh"
 
 DEST="$1"
 IMAGE="$2"
@@ -21,4 +23,4 @@ mkdir -p "$local_tmp"
 )
 rm -rf "$local_tmp"
 
-echo "✅ boot.img repacked"
+log_ok "boot.img repacked"

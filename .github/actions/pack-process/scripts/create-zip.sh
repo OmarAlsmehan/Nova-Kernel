@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# shellcheck disable=SC1091
 source "$(dirname "$0")/common.sh"
 
 ZIP_DIR="$PACKAGE_BASE/.zip-staging"
@@ -27,14 +28,14 @@ cat > "$META_DIR/update-binary" <<'FLASH_EOF'
 
 OUTFD=/proc/self/fd/$2
 ZIPFILE="$3"
-TMPDIR="/cache/nova"
+TMPDIR="/tmp/nova"
 
 package_extract_dir() {
     local entry outfile
-    for entry in $(unzip -l "$ZIPFILE" 2>/dev/null | tail -n+4 | grep -v '/$' | grep -o " $1.*$" | cut -c2-); do
+    for entry in $(unzip -l "$ZIPFILE" | tail -n+4 | grep -v '/$' | grep -o " $1.*$" | cut -c2-); do
         outfile="$(echo "$entry" | sed "s|${1}|${2}|")"
-        mkdir -p "$(dirname "$outfile")"
-        unzip -o "$ZIPFILE" "$entry" -p > "$outfile"
+        mkdir -p "$(dirname "$outfile")" || abort "Cannot create directory for $outfile"
+        unzip -p "$ZIPFILE" "$entry" > "$outfile" || abort "Extraction failed: $entry"
     done
 }
 
@@ -46,14 +47,20 @@ ui_print() {
     done
 }
 
+abort() {
+    ui_print " "
+    ui_print "✖ $1"
+    exit 1
+}
+
 ui_printfile() {
-    unzip -p "$ZIPFILE" "$1" 2>/dev/null | while IFS= read -r line; do
+    unzip -p "$ZIPFILE" "$1" | while IFS= read -r line; do
         ui_print "$line"
     done
 }
 
 write_raw_image() {
-    dd if="$1" of="$2"
+    dd if="$1" of="$2" bs=4M || abort "Flashing $2 failed. DO NOT REBOOT: flash again or restore stock."
 }
 
 set_progress() {
@@ -65,17 +72,21 @@ ui_printfile "banner"
 ui_print " "
 ui_print " "
 
-if ! getprop ro.boot.bootloader | grep -qE "A736|A528|M526"; then
-    ui_print "✖ Unsupported device — aborting."
-    exit 1
-fi
+BOOTLOADER="$(getprop ro.boot.bootloader)"
+echo "$BOOTLOADER" | grep -qE "__BOOTLOADER_PATTERN__" || abort "Unsupported device ($BOOTLOADER). This zip is for __DEVICE__ only."
 
-mount -o rw,remount -t auto /cache
-mkdir -p "$TMPDIR"
+rm -rf "$TMPDIR"
+mkdir -p "$TMPDIR" || abort "Cannot create $TMPDIR"
 
 ui_print "→ Extracting images..."
 package_extract_dir "images" "$TMPDIR/"
 set_progress 0.2
+
+# Check everything before writing the first partition.
+for img in boot dtbo vendor_boot; do
+    [ -s "$TMPDIR/$img.img" ] || abort "Missing after extraction: $img.img"
+    [ -b "/dev/block/bootdevice/by-name/$img" ] || abort "Partition not found: $img"
+done
 
 ui_print "→ Flashing boot.img..."
 write_raw_image "$TMPDIR/boot.img" "/dev/block/bootdevice/by-name/boot"
@@ -98,20 +109,19 @@ ui_print "  Done! __KERNEL_NAME__ installed successfully."
 ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 ui_print " "
 FLASH_EOF
-sed -i "s/__KERNEL_NAME__/${KERNEL_NAME:?KERNEL_NAME is required}/" "$META_DIR/update-binary"
+sed -i "s|__KERNEL_NAME__|${KERNEL_NAME:?KERNEL_NAME is required}|g" "$META_DIR/update-binary"
+sed -i "s|__BOOTLOADER_PATTERN__|${BOOTLOADER_PATTERN:?BOOTLOADER_PATTERN is required}|g" "$META_DIR/update-binary"
+sed -i "s|__DEVICE__|${VARIANT:?VARIANT is required}|g" "$META_DIR/update-binary"
 chmod +x "$META_DIR/update-binary"
 
 : "${ZIP_NAME:?ZIP_NAME must be set by main.sh before calling this script}"
 ZIP_PATH="$PACKAGE_BASE/$ZIP_NAME"
+log_group "Zipping ${ZIP_NAME}"
 (
     cd "$ZIP_DIR"
     zip -r -9 "$ZIP_PATH" images META-INF banner
 )
+log_endgroup
 rm -rf "$ZIP_DIR"
 
-export ZIP_PATH ZIP_NAME
-printf 'ZIP_PATH=%s\n' "$ZIP_PATH" >> "$GITHUB_ENV"
-printf 'ZIP_NAME=%s\n' "$ZIP_NAME" >> "$GITHUB_ENV"
-printf 'PACKAGE_MODE=GKI\n' >> "$GITHUB_ENV"
-
-echo "✅ GKI package created"
+log_ok "GKI package created"
