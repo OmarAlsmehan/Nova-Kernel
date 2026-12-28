@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# shellcheck disable=SC1091
 source "$(dirname "$0")/common.sh"
+trap log_endgroup EXIT
 
 ZIP_DIR="$PACKAGE_BASE/.zip-staging"
 IMG_DIR="$ZIP_DIR/images"
@@ -9,9 +11,10 @@ rm -rf "$ZIP_DIR"
 mkdir -p "$IMG_DIR" "$META_DIR"
 
 if [[ -n "${TOOLS_DIR:-}" && -f "$TOOLS_DIR/banner" ]]; then
-    cp "$TOOLS_DIR/banner" "$ZIP_DIR/banner"
+  cp "$TOOLS_DIR/banner" "$ZIP_DIR/banner"
 else
-    curl --fail-with-body -L --show-error --no-progress-meter "${AK3_BANNER_URL:?AK3_BANNER_URL is required}" -o "$ZIP_DIR/banner"
+  curl --fail-with-body -L --show-error --no-progress-meter \
+    "${AK3_BANNER_URL:?AK3_BANNER_URL is required}" -o "$ZIP_DIR/banner"
 fi
 
 cp "$PACKAGE_BASE/boot.img" "$IMG_DIR/boot.img"
@@ -27,16 +30,6 @@ cat > "$META_DIR/update-binary" <<'FLASH_EOF'
 
 OUTFD=/proc/self/fd/$2
 ZIPFILE="$3"
-TMPDIR="/cache/nova"
-
-package_extract_dir() {
-    local entry outfile
-    for entry in $(unzip -l "$ZIPFILE" 2>/dev/null | tail -n+4 | grep -v '/$' | grep -o " $1.*$" | cut -c2-); do
-        outfile="$(echo "$entry" | sed "s|${1}|${2}|")"
-        mkdir -p "$(dirname "$outfile")"
-        unzip -o "$ZIPFILE" "$entry" -p > "$outfile"
-    done
-}
 
 ui_print() {
     while [ "$1" ]; do
@@ -46,36 +39,59 @@ ui_print() {
     done
 }
 
+abort() {
+    ui_print " "
+    ui_print "✖ $1"
+    [ -n "${TMPDIR:-}" ] && rm -rf "$TMPDIR" || true
+    exit 1
+}
+
 ui_printfile() {
-    unzip -p "$ZIPFILE" "$1" 2>/dev/null | while IFS= read -r line; do
+    unzip -p "$ZIPFILE" "$1" | while IFS= read -r line || [ -n "$line" ]; do
         ui_print "$line"
     done
 }
 
 write_raw_image() {
-    dd if="$1" of="$2"
+    dd if="$1" of="$2" bs=4M || abort "Flashing $2 failed! DO NOT REBOOT — flash again or restore stock."
 }
 
 set_progress() {
     echo "set_progress $1" >> "$OUTFD"
 }
 
+# Pick a writable temp dir (supports both custom recoveries and in-Android flashers).
+if [ -d /tmp ] && [ -w /tmp ]; then
+    TMPDIR="/tmp/nova"
+elif [ -d /cache ]; then
+    mount -o rw,remount /cache || true
+    TMPDIR="/cache/nova"
+else
+    TMPDIR="/data/local/tmp/nova"
+fi
+
 set_progress 0
 ui_printfile "banner"
 ui_print " "
 ui_print " "
 
-if ! getprop ro.boot.bootloader | grep -qE "A736|A528|M526"; then
-    ui_print "✖ Unsupported device — aborting."
-    exit 1
-fi
+BOOTLOADER="$(getprop ro.boot.bootloader)"
+echo "$BOOTLOADER" | grep -qE "__BOOTLOADER_PATTERN__" || abort "Unsupported device ($BOOTLOADER). This zip is for __DEVICE__ only."
 
-mount -o rw,remount -t auto /cache
-mkdir -p "$TMPDIR"
+rm -rf "$TMPDIR"
+mkdir -p "$TMPDIR" || abort "Cannot create temp dir: $TMPDIR"
 
 ui_print "→ Extracting images..."
-package_extract_dir "images" "$TMPDIR/"
+for img in boot dtbo vendor_boot; do
+    unzip -p "$ZIPFILE" "images/${img}.img" > "$TMPDIR/${img}.img" || abort "Extraction failed: ${img}.img"
+done
 set_progress 0.2
+
+# Verify all images and target block partitions before writing anything.
+for img in boot dtbo vendor_boot; do
+    [ -s "$TMPDIR/${img}.img" ] || abort "Missing or empty image: ${img}.img"
+    [ -b "/dev/block/bootdevice/by-name/${img}" ] || abort "Partition not found: ${img}"
+done
 
 ui_print "→ Flashing boot.img..."
 write_raw_image "$TMPDIR/boot.img" "/dev/block/bootdevice/by-name/boot"
@@ -89,6 +105,7 @@ ui_print "→ Flashing vendor_boot.img..."
 write_raw_image "$TMPDIR/vendor_boot.img" "/dev/block/bootdevice/by-name/vendor_boot"
 set_progress 0.8
 
+sync
 rm -rf "$TMPDIR"
 set_progress 1.0
 
@@ -98,20 +115,21 @@ ui_print "  Done! __KERNEL_NAME__ installed successfully."
 ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 ui_print " "
 FLASH_EOF
-sed -i "s/__KERNEL_NAME__/${KERNEL_NAME:?KERNEL_NAME is required}/" "$META_DIR/update-binary"
+
+sed -i "s|__KERNEL_NAME__|${KERNEL_NAME:?KERNEL_NAME is required}|g" "$META_DIR/update-binary"
+sed -i "s|__BOOTLOADER_PATTERN__|${BOOTLOADER_PATTERN:?BOOTLOADER_PATTERN is required}|g" "$META_DIR/update-binary"
+sed -i "s|__DEVICE__|${VARIANT:?VARIANT is required}|g" "$META_DIR/update-binary"
 chmod +x "$META_DIR/update-binary"
 
 : "${ZIP_NAME:?ZIP_NAME must be set by main.sh before calling this script}"
 ZIP_PATH="$PACKAGE_BASE/$ZIP_NAME"
+
+log_group "Zipping ${ZIP_NAME}"
 (
-    cd "$ZIP_DIR"
-    zip -r -9 "$ZIP_PATH" images META-INF banner
+  cd "$ZIP_DIR"
+  zip -r -9 "$ZIP_PATH" images META-INF banner
 )
+log_endgroup
 rm -rf "$ZIP_DIR"
 
-export ZIP_PATH ZIP_NAME
-printf 'ZIP_PATH=%s\n' "$ZIP_PATH" >> "$GITHUB_ENV"
-printf 'ZIP_NAME=%s\n' "$ZIP_NAME" >> "$GITHUB_ENV"
-printf 'PACKAGE_MODE=GKI\n' >> "$GITHUB_ENV"
-
-echo "✅ GKI package created"
+log_ok "GKI package created"
